@@ -1,50 +1,96 @@
-import { Injectable, UnauthorizedException } from '@nestjs/common';
+import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { randomBytes } from 'crypto';
-import { User } from '../users/user.entity';
+import { randomBytes } from 'node:crypto';
+import {
+  DEMO_ACCOUNTS,
+  DEMO_USERS,
+  UserRole,
+  isDemoMode,
+  type AccessTokenPayload,
+  type AuthConfigDto,
+  type TokenResponse,
+} from '@hypoxy/contracts';
+import { UsersService } from '../users/users.service';
+import type { User } from '../users/user.entity';
+import { isGoogleConfigured } from './google.strategy';
+
+const CODE_TTL_MS = 60_000;
+const MAX_PENDING_CODES = 1000;
 
 interface PendingCode {
-  access_token: string;
-  role: string;
+  token: TokenResponse;
   expiresAt: number;
 }
 
-const CODE_TTL_MS = 60_000;
-
 @Injectable()
 export class AuthService {
+  /**
+   * One-time codes for the Google callback. The callback URL carries only the code, so the
+   * JWT never shows up in browser history or server logs. In memory, because this service
+   * runs as one instance.
+   */
   private readonly pendingCodes = new Map<string, PendingCode>();
 
-  constructor(private readonly jwtService: JwtService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly users: UsersService,
+    private readonly config: ConfigService,
+  ) {}
 
-  private signToken(user: User): { access_token: string; role: string } {
-    const payload = {
-      sub: user.id,
-      username: user.username,
-      role: user.role,
-      firstName: user.firstName,
-      lastName: user.lastName,
+  getConfig(): AuthConfigDto {
+    const demoEnabled = this.isDemoEnabled();
+    return {
+      googleEnabled: isGoogleConfigured(this.config),
+      demoEnabled,
+      demoAccounts: demoEnabled ? [...DEMO_ACCOUNTS] : [],
     };
-    return { access_token: this.jwtService.sign(payload), role: user.role };
   }
 
-  generateCode(user: User): string {
-    const { access_token, role } = this.signToken(user);
-    const code = randomBytes(32).toString('hex');
-    this.pendingCodes.set(code, { access_token, role, expiresAt: Date.now() + CODE_TTL_MS });
-    for (const [k, v] of this.pendingCodes) {
-      if (v.expiresAt < Date.now()) this.pendingCodes.delete(k);
+  signToken(user: User): TokenResponse {
+    const payload: AccessTokenPayload = {
+      sub: user.id,
+      role: user.role,
+      email: user.email,
+      firstName: user.firstName,
+      lastName: user.lastName,
+      ...(user.patientId ? { patientId: user.patientId } : {}),
+    };
+    return { accessToken: this.jwt.sign(payload) };
+  }
+
+  createCode(user: User, now = Date.now()): string {
+    this.dropExpiredCodes(now);
+    if (this.pendingCodes.size >= MAX_PENDING_CODES) {
+      throw new UnauthorizedException('Too many pending sign-ins. Try again in a minute.');
     }
+    const code = randomBytes(32).toString('hex');
+    this.pendingCodes.set(code, { token: this.signToken(user), expiresAt: now + CODE_TTL_MS });
     return code;
   }
 
-  exchangeCode(code: string): { access_token: string; role: string } {
+  exchangeCode(code: string, now = Date.now()): TokenResponse {
     const entry = this.pendingCodes.get(code);
-    if (!entry || entry.expiresAt < Date.now()) {
-      this.pendingCodes.delete(code);
-      throw new UnauthorizedException('Invalid or expired authorization code');
-    }
     this.pendingCodes.delete(code);
-    return { access_token: entry.access_token, role: entry.role };
+    if (!entry || entry.expiresAt < now) {
+      throw new UnauthorizedException('The sign-in link has expired. Sign in again.');
+    }
+    return entry.token;
+  }
+
+  async demoLogin(role: UserRole): Promise<TokenResponse> {
+    if (!this.isDemoEnabled()) throw new NotFoundException('Demo sign-in is turned off');
+    const id = DEMO_USERS[role].id;
+    return this.signToken(await this.users.findOne(id));
+  }
+
+  private isDemoEnabled(): boolean {
+    return isDemoMode({ DEMO_MODE: this.config.get<string>('DEMO_MODE') });
+  }
+
+  private dropExpiredCodes(now: number): void {
+    for (const [code, entry] of this.pendingCodes) {
+      if (entry.expiresAt < now) this.pendingCodes.delete(code);
+    }
   }
 }

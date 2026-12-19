@@ -1,17 +1,18 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
-import { ApiProperty } from '@nestjs/swagger';
+import { Column, CreateDateColumn, Entity, PrimaryGeneratedColumn } from 'typeorm';
+import type { SpecializationDto } from '@hypoxy/contracts';
 
 @Entity('specializations')
 export class Specialization {
-  @ApiProperty()
   @PrimaryGeneratedColumn('uuid')
-  id: string;
+  id!: string;
 
-  @ApiProperty()
   @Column({ unique: true })
-  name: string;
+  name!: string;
 
-  @ApiProperty()
-  @CreateDateColumn()
-  createdAt: Date;
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt!: Date;
+}
+
+export function toSpecializationDto(entity: Specialization): SpecializationDto {
+  return { id: entity.id, name: entity.name, createdAt: entity.createdAt.toISOString() };
 }

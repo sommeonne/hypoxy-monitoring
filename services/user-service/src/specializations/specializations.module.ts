@@ -8,5 +8,6 @@ import { SpecializationsController } from './specializations.controller';
   imports: [TypeOrmModule.forFeature([Specialization])],
   controllers: [SpecializationsController],
   providers: [SpecializationsService],
+  exports: [SpecializationsService],
 })
 export class SpecializationsModule {}

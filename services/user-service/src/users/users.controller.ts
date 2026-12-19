@@ -1,48 +1,65 @@
 import {
-  Controller, Get, Post, Patch, Delete, Body, Param,
-  ParseUUIDPipe, HttpCode, HttpStatus,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  Query,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags } from '@nestjs/swagger';
+import { Role, type DoctorProfileDto, type UserDto } from '@hypoxy/contracts';
+import { CurrentUser, Roles, type AuthUser } from '@hypoxy/nest-common';
 import { UsersService } from './users.service';
-import { CreateUserDto } from './dto/create-user.dto';
-import { User } from './user.entity';
-import { Roles } from '../common/roles.decorator';
-import { Role } from '../common/roles.enum';
+import { CreateStaffUserDto, ListUsersQueryDto, UpdateStaffUserDto } from './dto/user.dto';
+import { toDoctorProfileDto, toUserDto } from './user.entity';
 
 @ApiTags('users')
 @Controller('users')
-@Roles(Role.Admin)
 export class UsersController {
-  constructor(private readonly usersService: UsersService) {}
+  constructor(private readonly users: UsersService) {}
+
+  @Get('me')
+  @Roles(Role.Admin, Role.Doctor, Role.Patient)
+  async me(@CurrentUser() user: AuthUser): Promise<UserDto> {
+    return toUserDto(await this.users.findOne(user.id));
+  }
+
+  @Get(':id/profile')
+  @Roles(Role.Doctor, Role.Patient)
+  async doctorProfile(@Param('id', ParseUUIDPipe) id: string): Promise<DoctorProfileDto> {
+    return toDoctorProfileDto(await this.users.findDoctor(id));
+  }
 
   @Get()
-  @ApiOperation({ summary: 'List all users' })
-  @ApiResponse({ status: 200, type: [User] })
-  findAll(): Promise<User[]> {
-    return this.usersService.findAll();
+  @Roles(Role.Admin)
+  async findStaff(@Query() query: ListUsersQueryDto): Promise<UserDto[]> {
+    return (await this.users.findStaff(query.role)).map(toUserDto);
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create a user account' })
-  @ApiResponse({ status: 201, type: User })
-  create(@Body() dto: CreateUserDto): Promise<User> {
-    return this.usersService.create(dto);
+  @Roles(Role.Admin)
+  async create(@Body() dto: CreateStaffUserDto): Promise<UserDto> {
+    return toUserDto(await this.users.createStaff(dto));
   }
 
   @Patch(':id')
-  @ApiOperation({ summary: 'Update a user account' })
-  @ApiResponse({ status: 200, type: User })
-  update(
+  @Roles(Role.Admin)
+  async update(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() body: Partial<{ firstName: string; lastName: string; email: string; specializationId: string | null }>,
-  ): Promise<User> {
-    return this.usersService.update(id, body);
+    @Body() dto: UpdateStaffUserDto,
+  ): Promise<UserDto> {
+    return toUserDto(await this.users.updateStaff(id, dto));
   }
 
   @Delete(':id')
+  @Roles(Role.Admin)
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a user account' })
-  remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.usersService.remove(id);
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthUser): Promise<void> {
+    return this.users.removeStaff(id, actor);
   }
 }

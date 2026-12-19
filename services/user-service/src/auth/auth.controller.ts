@@ -1,44 +1,82 @@
-import { Controller, Get, Post, Body, Req, Res, UseGuards, UnauthorizedException } from '@nestjs/common';
-import { AuthGuard } from '@nestjs/passport';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Req,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
-import { IsString, IsNotEmpty } from 'class-validator';
-import { Response } from 'express';
+import { IsIn, IsNotEmpty, IsString } from 'class-validator';
+import type { Request, Response } from 'express';
+import {
+  USER_ROLES,
+  type AuthConfigDto,
+  type DemoLoginInput,
+  type ExchangeCodeInput,
+  type TokenResponse,
+  type UserRole,
+} from '@hypoxy/contracts';
+import { Public } from '@hypoxy/nest-common';
 import { AuthService } from './auth.service';
+import { GoogleAuthGuard, GoogleEnabledGuard } from './google-auth.guard';
+import { User } from '../users/user.entity';
 
-class ExchangeCodeDto {
+class ExchangeCodeDto implements ExchangeCodeInput {
   @IsString()
   @IsNotEmpty()
-  code: string;
+  code!: string;
+}
+
+class DemoLoginDto implements DemoLoginInput {
+  @IsIn(USER_ROLES)
+  role!: UserRole;
 }
 
 @ApiTags('auth')
 @Controller('auth')
+@Public()
 export class AuthController {
   constructor(
-    private readonly authService: AuthService,
+    private readonly auth: AuthService,
     private readonly config: ConfigService,
   ) {}
 
+  @Get('config')
+  getConfig(): AuthConfigDto {
+    return this.auth.getConfig();
+  }
+
   @Get('google')
-  @UseGuards(AuthGuard('google'))
-  @ApiOperation({ summary: 'Redirect to Google OAuth' })
-  googleAuth() {
+  @UseGuards(GoogleEnabledGuard, GoogleAuthGuard)
+  googleAuth(): void {
+    // The guard redirects to Google.
   }
 
   @Get('google/callback')
-  @UseGuards(AuthGuard('google'))
-  @ApiOperation({ summary: 'Google OAuth callback — redirects with a one-time code, never the JWT' })
-  googleCallback(@Req() req: any, @Res() res: Response) {
-    if (!req.user) throw new UnauthorizedException();
-    const code = this.authService.generateCode(req.user);
-    const frontendUrl = this.config.get('FRONTEND_URL', 'http://localhost:5173');
-    res.redirect(`${frontendUrl}/auth/callback?code=${code}`);
+  @UseGuards(GoogleEnabledGuard, GoogleAuthGuard)
+  googleCallback(@Req() req: Request & { user?: unknown }, @Res() res: Response): void {
+    const frontendUrl = this.config.get<string>('FRONTEND_URL', 'http://localhost');
+    if (!(req.user instanceof User)) {
+      res.redirect(`${frontendUrl}/login?error=not_registered`);
+      return;
+    }
+    res.redirect(`${frontendUrl}/auth/callback?code=${this.auth.createCode(req.user)}`);
   }
 
   @Post('exchange')
-  @ApiOperation({ summary: 'Exchange a one-time code for a JWT' })
-  exchange(@Body() dto: ExchangeCodeDto): { access_token: string; role: string } {
-    return this.authService.exchangeCode(dto.code);
+  @HttpCode(HttpStatus.OK)
+  exchange(@Body() dto: ExchangeCodeDto): TokenResponse {
+    return this.auth.exchangeCode(dto.code);
+  }
+
+  @Post('demo')
+  @HttpCode(HttpStatus.OK)
+  demo(@Body() dto: DemoLoginDto): Promise<TokenResponse> {
+    return this.auth.demoLogin(dto.role);
   }
 }
