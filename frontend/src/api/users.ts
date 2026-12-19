@@ -1,32 +1,26 @@
-import { api } from './client';
+import type {
+  CreateSpecializationInput,
+  CreateStaffUserInput,
+  DoctorProfileDto,
+  SpecializationDto,
+  StaffRole,
+  UpdateStaffUserInput,
+  UserDto,
+} from '@hypoxy/contracts';
+import { api } from '@/lib/api-client';
 
-export interface User {
-  id: string;
-  username: string;
-  firstName: string;
-  lastName: string;
-  email: string;
-  specialization?: { id: string; name: string } | null;
-  role: string;
-  createdAt: string;
-}
+export const usersApi = {
+  me: () => api.get<UserDto>('/users/me'),
+  listStaff: (role?: StaffRole) => api.get<UserDto[]>('/users', { role }),
+  create: (input: CreateStaffUserInput) => api.post<UserDto>('/users', input),
+  update: (id: string, input: UpdateStaffUserInput) => api.patch<UserDto>(`/users/${id}`, input),
+  remove: (id: string) => api.delete(`/users/${id}`),
+  doctorProfile: (doctorId: string) => api.get<DoctorProfileDto>(`/users/${doctorId}/profile`),
+};
 
-export interface CreateUserPayload {
-  firstName: string;
-  lastName: string;
-  email: string;
-  specializationId?: string;
-  role?: 'admin' | 'doctor';
-}
-
-export interface UpdateUserPayload {
-  firstName?: string;
-  lastName?: string;
-  email?: string;
-  specializationId?: string | null;
-}
-
-export const fetchUsers = () => api.get<User[]>('/users');
-export const createUser = (data: CreateUserPayload) => api.post<User>('/users', data);
-export const updateUser = (id: string, data: UpdateUserPayload) => api.patch<User>(`/users/${id}`, data);
-export const deleteUser = (id: string) => api.delete(`/users/${id}`);
+export const specializationsApi = {
+  list: () => api.get<SpecializationDto[]>('/specializations'),
+  create: (input: CreateSpecializationInput) =>
+    api.post<SpecializationDto>('/specializations', input),
+  remove: (id: string) => api.delete(`/specializations/${id}`),
+};

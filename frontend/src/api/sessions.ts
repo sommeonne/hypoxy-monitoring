@@ -1,48 +1,42 @@
-import { api } from './client';
+import type {
+  AlertDto,
+  MeasurementDto,
+  SessionDto,
+  StartSessionInput,
+  UpdateSessionNotesInput,
+} from '@hypoxy/contracts';
+import { api, apiBlob } from '@/lib/api-client';
 
-export interface SessionSummary {
-  durationMinutes: number;
-  totalMeasurements: number;
-  alertCount: number;
-  avgSpo2: number;
-  minSpo2: number;
-  maxSpo2: number;
-  avgHeartRate: number;
-  minHeartRate: number;
-  maxHeartRate: number;
-  avgRespiratoryRate: number;
-  minRespiratoryRate: number;
-  maxRespiratoryRate: number;
-  avgTidalVolume: number;
-  minTidalVolume: number;
-  maxTidalVolume: number;
-}
+export const sessionsApi = {
+  /** The signed-in doctor's live sessions (at most one). */
+  active: () => api.get<SessionDto[]>('/sessions/active'),
+  get: (id: string) => api.get<SessionDto>(`/sessions/${id}`),
+  forPatient: (patientId: string) => api.get<SessionDto[]>(`/sessions/patient/${patientId}`),
+  start: (input: StartSessionInput) => api.post<SessionDto>('/sessions', input),
+  end: (id: string) => api.put<SessionDto>(`/sessions/${id}/end`),
+  updateNotes: (id: string, input: UpdateSessionNotesInput) =>
+    api.patch<SessionDto>(`/sessions/${id}/notes`, input),
+};
 
-export interface Session {
-  id: string;
-  patientId: string;
-  doctorId?: string;
-  startedAt: string;
-  endedAt?: string;
-  status: 'active' | 'completed' | 'cancelled';
-  summary?: SessionSummary;
-  notes?: string;
-  o2Percentage?: number;
-  plannedDurationSeconds?: number;
-  conclusion?: string;
-}
+export const measurementsApi = {
+  /** Readings of a session, oldest first. */
+  forSession: (sessionId: string) => api.get<MeasurementDto[]>(`/device/measurements/${sessionId}`),
+};
 
-export const fetchActiveSessions = () => api.get<Session[]>('/sessions/active');
-export const fetchSession = (id: string) => api.get<Session>(`/sessions/${id}`);
-export const fetchPatientSessions = (patientId: string) =>
-  api.get<Session[]>(`/sessions/patient/${patientId}`);
-export const startSession = (data: {
-  patientId: string;
-  doctorId?: string;
-  o2Percentage?: number;
-  plannedDurationSeconds?: number;
-}) => api.post<Session>('/sessions', data);
-export const endSession = (id: string) =>
-  api.put<Session>(`/sessions/${id}/end`, {});
-export const updateSessionNotes = (id: string, notes: string) =>
-  api.patch<Session>(`/sessions/${id}/notes`, { notes });
+export const alertsApi = {
+  forSession: (sessionId: string) => api.get<AlertDto[]>('/alerts', { sessionId }),
+};
+
+export type ReportFormat = 'pdf' | 'excel';
+
+/** The reader's time zone, so report dates match the screen. */
+const timeZone = (): string => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+export const reportsApi = {
+  download: (sessionId: string, format: ReportFormat) =>
+    apiBlob(`/reports/session/${sessionId}/${format}`, { query: { tz: timeZone() } }),
+  email: (sessionId: string) =>
+    api.post<undefined>(`/reports/session/${sessionId}/email`, undefined, {
+      query: { tz: timeZone() },
+    }),
+};
