@@ -1,59 +1,40 @@
-import { Controller, Get, Post, Body, Param, ParseUUIDPipe, HttpCode, Res, Headers } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { Response } from 'express';
+import { Body, Controller, Get, HttpStatus, Param, ParseUUIDPipe, Post, Res } from '@nestjs/common';
+import { ApiNoContentResponse, ApiTags } from '@nestjs/swagger';
+import type { Response } from 'express';
+import { Role, type MeasurementDto } from '@hypoxy/contracts';
+import { CurrentUser, Roles, type AuthUser } from '@hypoxy/nest-common';
 import { MeasurementsService } from './measurements.service';
-import { CreateMeasurementDto } from './dto/create-measurement.dto';
-import { Measurement } from './measurement.entity';
-import { Roles } from '../common/roles.decorator';
-import { Role } from '../common/roles.enum';
+import { MeasurementInputDto } from './dto/measurement.dto';
+import { toMeasurementDto } from './measurement.entity';
 
-@ApiTags('measurements')
+@ApiTags('device')
 @Controller('device')
-@Roles(Role.Doctor)
 export class MeasurementsController {
-  constructor(private readonly measurementsService: MeasurementsService) {}
+  constructor(private readonly measurements: MeasurementsService) {}
 
+  /** The device signs in as the doctor and streams into the doctor's live session. */
   @Post('measurements')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'Record a new measurement from device' })
-  @ApiResponse({ status: 200, type: Measurement })
-  @ApiResponse({ status: 204, description: 'No active session' })
-  async create(
-    @Body() dto: CreateMeasurementDto,
-    @Headers('x-user-id') doctorId: string,
-    @Res() res: Response,
-  ): Promise<void> {
-    const result = await this.measurementsService.create(dto, doctorId);
-    if (!result) {
-      res.status(204).send();
-    } else {
-      res.status(200).json(result);
+  @Roles(Role.Doctor)
+  @ApiNoContentResponse({ description: 'No live session: the reading is dropped' })
+  async record(
+    @CurrentUser() doctor: AuthUser,
+    @Body() dto: MeasurementInputDto,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<MeasurementDto | undefined> {
+    const saved = await this.measurements.record(doctor, dto);
+    if (!saved) {
+      res.status(HttpStatus.NO_CONTENT);
+      return undefined;
     }
+    return toMeasurementDto(saved);
   }
 
   @Get('measurements/:sessionId')
-  @ApiOperation({ summary: 'Get all measurements for a session' })
-  @ApiResponse({ status: 200, type: [Measurement] })
-  findBySession(
+  @Roles(Role.Doctor, Role.Patient)
+  async forSession(
     @Param('sessionId', ParseUUIDPipe) sessionId: string,
-  ): Promise<Measurement[]> {
-    return this.measurementsService.findBySession(sessionId);
-  }
-
-  @Get('stats/:sessionId')
-  @ApiOperation({ summary: 'Get aggregate stats for a session' })
-  getSessionStats(
-    @Param('sessionId', ParseUUIDPipe) sessionId: string,
-  ) {
-    return this.measurementsService.getSessionStats(sessionId);
-  }
-
-  @Get('latest/:patientId')
-  @ApiOperation({ summary: 'Get latest measurement for a patient' })
-  @ApiResponse({ status: 200, type: Measurement })
-  findLatest(
-    @Param('patientId', ParseUUIDPipe) patientId: string,
-  ): Promise<Measurement | null> {
-    return this.measurementsService.findLatestByPatient(patientId);
+    @CurrentUser() user: AuthUser,
+  ): Promise<MeasurementDto[]> {
+    return (await this.measurements.findForSession(sessionId, user)).map(toMeasurementDto);
   }
 }
