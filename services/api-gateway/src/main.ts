@@ -1,24 +1,21 @@
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { bootstrapService } from '@hypoxy/nest-common';
 import { AppModule } from './app.module';
-import { Logger } from 'nestjs-pino';
+import { ProxyService } from './proxy/proxy.service';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
-  app.useLogger(app.get(Logger));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.enableCors({ origin: '*', methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS' });
-
-  const config = new DocumentBuilder()
-    .setTitle('Hypoxy Monitoring API')
-    .setDescription('API Gateway for hypoxytherapy monitoring system')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
-
-  await app.listen(3000);
-}
-bootstrap();
+void bootstrapService({
+  module: AppModule,
+  title: 'API Gateway',
+  description: 'Checks the JWT, proxies /api to the services and relays live events.',
+  defaultPort: 3000,
+  // The proxy streams request bodies on without parsing them.
+  rawBody: true,
+  docsPath: false,
+  configure: (app) => {
+    app.enableCors({
+      origin: process.env.FRONTEND_URL ?? 'http://localhost:5173',
+      credentials: true,
+    });
+    const proxy = app.get(ProxyService);
+    app.use(proxy.handle);
+  },
+});

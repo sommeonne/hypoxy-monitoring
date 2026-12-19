@@ -1,51 +1,31 @@
-import { Module, MiddlewareConsumer, RequestMethod } from '@nestjs/common';
-import { APP_GUARD } from '@nestjs/core';
+import { Module } from '@nestjs/common';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ThrottlerModule, ThrottlerGuard } from '@nestjs/throttler';
 import { JwtModule } from '@nestjs/jwt';
-import { LoggerModule } from 'nestjs-pino';
-import { HealthModule } from './health/health.module';
-import { ProxyMiddleware } from './proxy/proxy.middleware';
-import { WebsocketModule } from './websocket/websocket.module';
+import {
+  DEV_JWT_SECRET,
+  HealthModule,
+  ServiceClientModule,
+  createLoggerModule,
+  readSecret,
+} from '@hypoxy/nest-common';
+import { TokenVerifier } from './auth/token-verifier';
+import { ProxyService } from './proxy/proxy.service';
+import { EventsGateway } from './realtime/events.gateway';
+import { RedisRelay } from './realtime/redis-relay';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
-    LoggerModule.forRoot({
-      pinoHttp: {
-        customProps: () => ({ context: 'HTTP' }),
-        transport:
-          process.env.NODE_ENV !== 'production'
-            ? { target: 'pino-pretty', options: { singleLine: true } }
-            : undefined,
-      },
-    }),
-    ThrottlerModule.forRoot([{ ttl: 60000, limit: 200 }]),
+    createLoggerModule(),
     JwtModule.registerAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService) => ({
-        secret: config.get('JWT_SECRET', 'secret'),
-        signOptions: { expiresIn: config.get('JWT_EXPIRES_IN', '24h') },
+        secret: readSecret(config, 'JWT_SECRET', DEV_JWT_SECRET),
       }),
     }),
+    ServiceClientModule,
     HealthModule,
-    WebsocketModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [TokenVerifier, ProxyService, EventsGateway, RedisRelay],
 })
-export class AppModule {
-  configure(consumer: MiddlewareConsumer) {
-    consumer.apply(ProxyMiddleware).forRoutes(
-      { path: 'api/auth*', method: RequestMethod.ALL },
-      { path: 'api/users*', method: RequestMethod.ALL },
-      { path: 'api/specializations*', method: RequestMethod.ALL },
-      { path: 'api/device*', method: RequestMethod.ALL },
-      { path: 'api/patients*', method: RequestMethod.ALL },
-      { path: 'api/groups*', method: RequestMethod.ALL },
-      { path: 'api/analysis*', method: RequestMethod.ALL },
-      { path: 'api/alerts*', method: RequestMethod.ALL },
-      { path: 'api/sessions*', method: RequestMethod.ALL },
-      { path: 'api/reports*', method: RequestMethod.ALL },
-    );
-  }
-}
+export class AppModule {}
