@@ -1,70 +1,72 @@
 import {
-  Controller, Get, Post, Put, Delete,
-  Body, Param, ParseUUIDPipe, HttpCode, HttpStatus, Headers, Query,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Put,
+  Query,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags } from '@nestjs/swagger';
+import { Role, type PatientDto } from '@hypoxy/contracts';
+import { CurrentUser, Roles, type AuthUser } from '@hypoxy/nest-common';
 import { PatientsService } from './patients.service';
-import { CreatePatientDto } from './dto/create-patient.dto';
-import { UpdatePatientDto } from './dto/update-patient.dto';
-import { Patient } from './patient.entity';
-import { Roles } from '../common/roles.decorator';
-import { Role } from '../common/roles.enum';
+import { PatientFiltersDto, PatientInputDto } from './dto/patient.dto';
+import { toPatientDto } from './patient.entity';
 
 @ApiTags('patients')
 @Controller('patients')
-@Roles(Role.Doctor)
 export class PatientsController {
-  constructor(private readonly patientsService: PatientsService) {}
-
-  @Post()
-  @ApiOperation({ summary: 'Register a new patient' })
-  @ApiResponse({ status: 201, type: Patient })
-  create(
-    @Body() dto: CreatePatientDto,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Patient> {
-    return this.patientsService.create(dto, doctorId);
-  }
+  constructor(private readonly patients: PatientsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get all patients' })
-  @ApiResponse({ status: 200, type: [Patient] })
-  findAll(
-    @Headers('x-user-id') doctorId: string,
-    @Query('cardNumber') cardNumber?: string,
-    @Query('groupId') groupId?: string,
-  ): Promise<Patient[]> {
-    return this.patientsService.findAll(doctorId, { cardNumber, groupId });
+  @Roles(Role.Doctor)
+  async findAll(
+    @CurrentUser() doctor: AuthUser,
+    @Query() filters: PatientFiltersDto,
+  ): Promise<PatientDto[]> {
+    return (await this.patients.findForDoctor(doctor.id, filters)).map(toPatientDto);
+  }
+
+  @Post()
+  @Roles(Role.Doctor)
+  async create(@CurrentUser() doctor: AuthUser, @Body() dto: PatientInputDto): Promise<PatientDto> {
+    return toPatientDto(await this.patients.create(doctor, dto));
+  }
+
+  @Get('me')
+  @Roles(Role.Patient)
+  async me(@CurrentUser() user: AuthUser): Promise<PatientDto> {
+    return toPatientDto(await this.patients.findAccessible(user.patientId ?? '', user));
   }
 
   @Get(':id')
-  @ApiOperation({ summary: 'Get a patient by ID' })
-  @ApiResponse({ status: 200, type: Patient })
-  findOne(
+  @Roles(Role.Doctor)
+  async findOne(
     @Param('id', ParseUUIDPipe) id: string,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Patient> {
-    return this.patientsService.findOne(id, doctorId);
+    @CurrentUser() doctor: AuthUser,
+  ): Promise<PatientDto> {
+    return toPatientDto(await this.patients.findAccessible(id, doctor));
   }
 
   @Put(':id')
-  @ApiOperation({ summary: 'Update patient data' })
-  @ApiResponse({ status: 200, type: Patient })
-  update(
+  @Roles(Role.Doctor)
+  async update(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdatePatientDto,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Patient> {
-    return this.patientsService.update(id, dto, doctorId);
+    @CurrentUser() doctor: AuthUser,
+    @Body() dto: PatientInputDto,
+  ): Promise<PatientDto> {
+    return toPatientDto(await this.patients.update(id, doctor, dto));
   }
 
   @Delete(':id')
+  @Roles(Role.Doctor)
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Soft delete a patient' })
-  remove(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<void> {
-    return this.patientsService.remove(id, doctorId);
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() doctor: AuthUser): Promise<void> {
+    return this.patients.remove(id, doctor);
   }
 }
