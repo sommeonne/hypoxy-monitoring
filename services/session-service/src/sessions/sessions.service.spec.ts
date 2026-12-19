@@ -1,57 +1,261 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { getRepositoryToken } from '@nestjs/typeorm';
-import { NotFoundException, BadRequestException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import { ConflictException, NotFoundException } from '@nestjs/common';
+import type { ConfigService } from '@nestjs/config';
+import { QueryFailedError, type Repository } from 'typeorm';
+import { REDIS_CHANNELS, Role, SessionStatus, type SessionStatsDto } from '@hypoxy/contracts';
+import {
+  SERVICE_IDENTITY,
+  type AuthUser,
+  type RedisService,
+  type ServiceClient,
+} from '@hypoxy/nest-common';
 import { SessionsService } from './sessions.service';
-import { Session, SessionStatus } from './session.entity';
-import { RedisPublisherService } from '../redis/redis-publisher.service';
+import { Session } from './session.entity';
+
+const doctor: AuthUser = { id: 'doctor-1', role: Role.Doctor, patientId: null };
+const patientUser: AuthUser = { id: 'user-3', role: Role.Patient, patientId: 'patient-1' };
+
+const stats: SessionStatsDto = {
+  totalMeasurements: 3,
+  spo2: { avg: 90, min: 85, max: 97 },
+  heartRate: { avg: 80, min: 70, max: 90 },
+  respiratoryRate: { avg: 15, min: 14, max: 16 },
+  tidalVolume: { avg: null, min: null, max: null },
+  first: { spo2: 97, heartRate: 70, respiratoryRate: 14, tidalVolume: null },
+  last: { spo2: 85, heartRate: 90, respiratoryRate: 16, tidalVolume: null },
+};
+
+function makeSession(overrides: Partial<Session> = {}): Session {
+  return Object.assign(new Session(), {
+    id: 'session-1',
+    patientId: 'patient-1',
+    doctorId: doctor.id,
+    status: SessionStatus.Active,
+    startedAt: new Date(Date.now() - 60_000),
+    endedAt: null,
+    o2Percentage: 12,
+    plannedDurationSeconds: null,
+    summary: null,
+    conclusion: null,
+    notes: null,
+    createdAt: new Date(),
+    ...overrides,
+  });
+}
+
+type Repo = jest.Mocked<
+  Pick<Repository<Session>, 'find' | 'findOne' | 'exists' | 'save' | 'create' | 'count'>
+>;
 
 describe('SessionsService', () => {
+  let repo: Repo;
+  let redis: jest.Mocked<Pick<RedisService, 'publish' | 'setJson' | 'getJson' | 'delete'>>;
+  let client: jest.Mocked<Pick<ServiceClient, 'get' | 'post'>>;
   let service: SessionsService;
-  const mockRepo = {
-    create: jest.fn(),
-    save: jest.fn(),
-    findOne: jest.fn(),
-    find: jest.fn(),
-  };
-  const mockRedis = {
-    publish: jest.fn().mockResolvedValue(undefined),
-    set: jest.fn().mockResolvedValue(undefined),
-    del: jest.fn().mockResolvedValue(undefined),
-  };
-  const mockConfig = { get: jest.fn().mockReturnValue('http://localhost') };
 
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        SessionsService,
-        { provide: getRepositoryToken(Session), useValue: mockRepo },
-        { provide: RedisPublisherService, useValue: mockRedis },
-        { provide: ConfigService, useValue: mockConfig },
-      ],
-    }).compile();
-    service = module.get<SessionsService>(SessionsService);
-    jest.clearAllMocks();
+  beforeEach(() => {
+    repo = {
+      find: jest.fn().mockResolvedValue([]),
+      findOne: jest.fn(),
+      exists: jest.fn().mockResolvedValue(false),
+      save: jest.fn((entity: Session) =>
+        Promise.resolve(
+          Object.assign(new Session(), { id: 'session-1', createdAt: new Date() }, entity),
+        ),
+      ),
+      create: jest.fn((data: Partial<Session>) => Object.assign(new Session(), data)),
+      count: jest.fn(),
+    } as unknown as Repo;
+    redis = { publish: jest.fn(), setJson: jest.fn(), getJson: jest.fn(), delete: jest.fn() };
+    client = { get: jest.fn(), post: jest.fn() };
+    const config = { get: jest.fn() } as unknown as ConfigService;
+    service = new SessionsService(
+      repo as unknown as Repository<Session>,
+      redis as unknown as RedisService,
+      client as unknown as ServiceClient,
+      config,
+    );
   });
 
-  it('should be defined', () => expect(service).toBeDefined());
-
-  it('should create a session with ACTIVE status', async () => {
-    const dto = { patientId: '123e4567-e89b-12d3-a456-426614174000' };
-    const session = { ...dto, id: 'uuid', status: SessionStatus.ACTIVE, startedAt: new Date() };
-    mockRepo.create.mockReturnValue(session);
-    mockRepo.save.mockResolvedValue(session);
-    const result = await service.create(dto, 'doctor-1');
-    expect(result.status).toBe(SessionStatus.ACTIVE);
+  afterEach(() => {
+    service.onApplicationShutdown();
+    jest.useRealTimers();
   });
 
-  it('should throw when ending non-existent session', async () => {
-    mockRepo.findOne.mockResolvedValue(null);
-    await expect(service.end('bad-id')).rejects.toThrow(NotFoundException);
+  /** Routes the upstream GET calls of `end` by path. */
+  function upstream(responses: {
+    stats?: SessionStatsDto;
+    alerts?: number;
+    patientFails?: boolean;
+  }): void {
+    client.get.mockImplementation((_base: string, path: string) => {
+      if (path.endsWith('/stats')) return Promise.resolve(responses.stats ?? stats);
+      if (path.endsWith('/alerts/count')) return Promise.resolve({ count: responses.alerts ?? 0 });
+      if (responses.patientFails) return Promise.reject(new Error('patient-service down'));
+      return Promise.resolve({
+        id: 'patient-1',
+        doctorId: doctor.id,
+        baselineHeartRate: 65,
+        baselineRespiratoryRate: null,
+        baselineTidalVolume: null,
+      });
+    });
+  }
+
+  describe('start', () => {
+    beforeEach(() => client.get.mockResolvedValue({ id: 'patient-1', doctorId: doctor.id }));
+
+    it('starts a session, routes the device to it and announces it', async () => {
+      const session = await service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 });
+      expect(session.status).toBe(SessionStatus.Active);
+      expect(redis.setJson).toHaveBeenCalledWith('session:doctor:doctor-1', {
+        sessionId: 'session-1',
+        doctorId: 'doctor-1',
+        patientId: 'patient-1',
+      });
+      expect(redis.publish).toHaveBeenCalledWith(
+        REDIS_CHANNELS.sessions,
+        expect.objectContaining({ patientId: 'patient-1' }),
+      );
+    });
+
+    it('does not start a session for another doctor’s patient', async () => {
+      client.get.mockResolvedValue({ id: 'patient-1', doctorId: 'doctor-2' });
+      await expect(
+        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+      ).rejects.toThrow(NotFoundException);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('allows one live session per doctor', async () => {
+      repo.exists.mockResolvedValueOnce(true);
+      await expect(
+        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+      ).rejects.toThrow('You already have a live session');
+    });
+
+    it('allows one live session per patient', async () => {
+      repo.exists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      await expect(
+        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+      ).rejects.toThrow('This patient already has a live session');
+    });
+
+    it('turns a unique-index race into 409', async () => {
+      repo.save.mockRejectedValue(
+        new QueryFailedError('INSERT', [], Object.assign(new Error('dup'), { code: '23505' })),
+      );
+      await expect(
+        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+      ).rejects.toThrow(ConflictException);
+    });
   });
 
-  it('should throw when ending non-active session', async () => {
-    mockRepo.findOne.mockResolvedValue({ id: 'uuid', status: SessionStatus.COMPLETED, startedAt: new Date() });
-    await expect(service.end('uuid')).rejects.toThrow(BadRequestException);
+  describe('end', () => {
+    it('stores the summary and the conclusion, and clears the device route', async () => {
+      repo.findOne.mockResolvedValue(makeSession());
+      redis.getJson.mockResolvedValue({
+        sessionId: 'session-1',
+        doctorId: doctor.id,
+        patientId: 'patient-1',
+      });
+      upstream({ alerts: 2 });
+      client.post.mockResolvedValue({ conclusion: 'Hypoxia tolerance normal, reaction normal' });
+
+      const ended = await service.end('session-1', doctor);
+
+      expect(ended.status).toBe(SessionStatus.Completed);
+      expect(ended.summary).toMatchObject({
+        totalMeasurements: 3,
+        alertCount: 2,
+        spo2: stats.spo2,
+      });
+      expect(ended.summary?.durationSeconds).toBeGreaterThanOrEqual(60);
+      expect(ended.conclusion).toBe('Hypoxia tolerance normal, reaction normal');
+      expect(client.post.mock.calls[0]?.[3]).toMatchObject({
+        firstHeartRate: 70,
+        baselineHeartRate: 65,
+        finalSpo2: 85,
+      });
+      expect(redis.delete).toHaveBeenCalledWith('session:doctor:doctor-1');
+    });
+
+    it('ends only once when the timer and the doctor race', async () => {
+      repo.findOne.mockResolvedValue(makeSession());
+      upstream({});
+      client.post.mockResolvedValue({ conclusion: 'x' });
+      const [first, second] = await Promise.all([
+        service.end('session-1', doctor),
+        service.end('session-1', SERVICE_IDENTITY),
+      ]);
+      expect(first).toBe(second);
+      expect(repo.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('rejects ending a completed session', async () => {
+      repo.findOne.mockResolvedValue(makeSession({ status: SessionStatus.Completed }));
+      await expect(service.end('session-1', doctor)).rejects.toThrow(ConflictException);
+    });
+
+    it('still ends the session when analysis and patient lookups fail', async () => {
+      repo.findOne.mockResolvedValue(makeSession());
+      upstream({ patientFails: true });
+      client.post.mockRejectedValue(new Error('analysis down'));
+      const ended = await service.end('session-1', doctor);
+      expect(ended.status).toBe(SessionStatus.Completed);
+      expect(ended.conclusion).toBeNull();
+    });
+
+    it('skips the conclusion for a session without readings', async () => {
+      repo.findOne.mockResolvedValue(makeSession());
+      upstream({ stats: { ...stats, totalMeasurements: 0, first: null, last: null } });
+      await service.end('session-1', doctor);
+      expect(client.post).not.toHaveBeenCalled();
+    });
+
+    it('keeps the device route when it already points to another session', async () => {
+      repo.findOne.mockResolvedValue(makeSession());
+      redis.getJson.mockResolvedValue({
+        sessionId: 'session-2',
+        doctorId: doctor.id,
+        patientId: 'p2',
+      });
+      upstream({});
+      client.post.mockResolvedValue({ conclusion: 'x' });
+      await service.end('session-1', doctor);
+      expect(redis.delete).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('auto-end', () => {
+    it('ends a planned session when the time is up', async () => {
+      jest.useFakeTimers({ now: new Date('2026-12-19T10:00:00Z') });
+      const session = makeSession({ startedAt: new Date(), plannedDurationSeconds: 120 });
+      repo.find.mockResolvedValue([session]);
+      repo.findOne.mockResolvedValue(session);
+      upstream({});
+      client.post.mockResolvedValue({ conclusion: 'x' });
+      await service.onApplicationBootstrap();
+
+      jest.advanceTimersByTime(119_000);
+      expect(repo.findOne).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1_000);
+      await jest.runOnlyPendingTimersAsync();
+      expect(repo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ status: SessionStatus.Completed }),
+      );
+    });
+  });
+
+  describe('access', () => {
+    it('lets a patient read their own session and hides others', async () => {
+      repo.findOne.mockResolvedValue(makeSession());
+      await expect(service.findAccessible('session-1', patientUser)).resolves.toBeDefined();
+      await expect(
+        service.findAccessible('session-1', { ...patientUser, patientId: 'patient-2' }),
+      ).rejects.toThrow(NotFoundException);
+      await expect(
+        service.findAccessible('session-1', { id: 'doctor-2', role: Role.Doctor, patientId: null }),
+      ).rejects.toThrow(NotFoundException);
+    });
   });
 });
