@@ -1,38 +1,69 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Alert } from './alert.entity';
-import { CreateAlertDto } from './dto/create-alert.dto';
-import { RedisPublisherService } from '../redis/redis-publisher.service';
+import { Repository, type FindOptionsWhere } from 'typeorm';
+import {
+  AlertLevel,
+  REDIS_CHANNELS,
+  type CountDto,
+  type CriticalReading,
+  type SessionDto,
+} from '@hypoxy/contracts';
+import {
+  RedisService,
+  SERVICE_IDENTITY,
+  ServiceClient,
+  serviceUrl,
+  type AuthUser,
+} from '@hypoxy/nest-common';
+import { Alert, toAlertDto } from './alert.entity';
+import type { AlertFilters } from './dto/alert-filters.dto';
+
+const LIST_LIMIT = 500;
 
 @Injectable()
 export class AlertsService {
+  private readonly logger = new Logger(AlertsService.name);
+
   constructor(
-    @InjectRepository(Alert)
-    private readonly repo: Repository<Alert>,
-    private readonly redis: RedisPublisherService,
+    @InjectRepository(Alert) private readonly repo: Repository<Alert>,
+    private readonly redis: RedisService,
+    private readonly client: ServiceClient,
+    private readonly config: ConfigService,
   ) {}
 
-  async create(dto: CreateAlertDto): Promise<Alert> {
-    const alert = this.repo.create(dto);
-    const saved = await this.repo.save(alert);
-    await this.redis.publish('alerts', JSON.stringify(saved));
-    return saved;
+  /** Stores a critical reading once and notifies the doctor. Returns null for a duplicate. */
+  async createFromReading(reading: CriticalReading): Promise<Alert | null> {
+    if (await this.repo.exists({ where: { measurementId: reading.measurementId } })) return null;
+    const session = await this.client.get<SessionDto>(
+      serviceUrl(this.config, 'SESSION_SERVICE_URL'),
+      `/sessions/${reading.sessionId}`,
+      SERVICE_IDENTITY,
+    );
+    const alert = await this.repo.save(
+      this.repo.create({
+        patientId: reading.patientId,
+        sessionId: reading.sessionId,
+        doctorId: session.doctorId,
+        measurementId: reading.measurementId,
+        level: AlertLevel.Critical,
+        values: reading.values,
+        reasons: reading.reasons,
+      }),
+    );
+    await this.redis.publish(REDIS_CHANNELS.alerts, toAlertDto(alert));
+    this.logger.log({ alertId: alert.id, sessionId: alert.sessionId }, 'Alert stored');
+    return alert;
   }
 
-  findAll(doctorId: string, patientId?: string, sessionId?: string): Promise<Alert[]> {
-    const where: any = { doctorId };
-    if (patientId) where.patientId = patientId;
-    if (sessionId) where.sessionId = sessionId;
-    return this.repo.find({ where, order: { createdAt: 'DESC' } });
+  findForDoctor(doctor: AuthUser, filters: AlertFilters): Promise<Alert[]> {
+    const where: FindOptionsWhere<Alert> = { doctorId: doctor.id };
+    if (filters.sessionId) where.sessionId = filters.sessionId;
+    if (filters.patientId) where.patientId = filters.patientId;
+    return this.repo.find({ where, order: { createdAt: 'DESC' }, take: LIST_LIMIT });
   }
 
-  async countBySession(sessionId: string): Promise<{ count: number }> {
-    const count = await this.repo.count({ where: { sessionId } });
-    return { count };
-  }
-
-  findByPatient(doctorId: string, patientId: string): Promise<Alert[]> {
-    return this.repo.find({ where: { doctorId, patientId }, order: { createdAt: 'DESC' } });
+  async countForSession(sessionId: string): Promise<CountDto> {
+    return { count: await this.repo.count({ where: { sessionId } }) };
   }
 }

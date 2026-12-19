@@ -1,52 +1,23 @@
-import { Controller, Get, Post, Body, Param, ParseUUIDPipe, Query, Headers } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse, ApiQuery } from '@nestjs/swagger';
+import { Controller, Get, Query } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { Role, type AlertDto } from '@hypoxy/contracts';
+import { CurrentUser, Roles, type AuthUser } from '@hypoxy/nest-common';
 import { AlertsService } from './alerts.service';
-import { CreateAlertDto } from './dto/create-alert.dto';
-import { Alert } from './alert.entity';
-import { Roles } from '../common/roles.decorator';
-import { Role } from '../common/roles.enum';
+import { AlertFiltersDto } from './dto/alert-filters.dto';
+import { toAlertDto } from './alert.entity';
 
+/** Read-only: alerts come only from the analysis stream, never from an HTTP call. */
 @ApiTags('alerts')
 @Controller('alerts')
-@Roles(Role.Doctor)
 export class AlertsController {
-  constructor(private readonly alertsService: AlertsService) {}
-
-  @Post()
-  @ApiOperation({ summary: 'Create a new alert' })
-  @ApiResponse({ status: 201, type: Alert })
-  create(@Body() dto: CreateAlertDto): Promise<Alert> {
-    return this.alertsService.create(dto);
-  }
+  constructor(private readonly alerts: AlertsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'Get all alerts with optional filters' })
-  @ApiQuery({ name: 'patientId', required: false })
-  @ApiQuery({ name: 'sessionId', required: false })
-  @ApiResponse({ status: 200, type: [Alert] })
-  findAll(
-    @Headers('x-user-id') doctorId: string,
-    @Query('patientId') patientId?: string,
-    @Query('sessionId') sessionId?: string,
-  ): Promise<Alert[]> {
-    return this.alertsService.findAll(doctorId, patientId, sessionId);
-  }
-
-  @Get('count/:sessionId')
-  @ApiOperation({ summary: 'Get alert count for a session' })
-  countBySession(
-    @Param('sessionId', ParseUUIDPipe) sessionId: string,
-  ): Promise<{ count: number }> {
-    return this.alertsService.countBySession(sessionId);
-  }
-
-  @Get('patient/:patientId')
-  @ApiOperation({ summary: 'Get alerts for a patient' })
-  @ApiResponse({ status: 200, type: [Alert] })
-  findByPatient(
-    @Headers('x-user-id') doctorId: string,
-    @Param('patientId', ParseUUIDPipe) patientId: string,
-  ): Promise<Alert[]> {
-    return this.alertsService.findByPatient(doctorId, patientId);
+  @Roles(Role.Doctor)
+  async findAll(
+    @CurrentUser() doctor: AuthUser,
+    @Query() filters: AlertFiltersDto,
+  ): Promise<AlertDto[]> {
+    return (await this.alerts.findForDoctor(doctor, filters)).map(toAlertDto);
   }
 }

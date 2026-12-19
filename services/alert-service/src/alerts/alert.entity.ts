@@ -1,41 +1,51 @@
-import { Entity, PrimaryGeneratedColumn, Column, CreateDateColumn } from 'typeorm';
-import { ApiProperty } from '@nestjs/swagger';
-
-export enum AlertLevel {
-  CRITICAL = 'CRITICAL',
-}
+import { Column, CreateDateColumn, Entity, Index, PrimaryGeneratedColumn } from 'typeorm';
+import { AlertLevel, type AlertDto, type VitalValues } from '@hypoxy/contracts';
 
 @Entity('alerts')
 export class Alert {
-  @ApiProperty()
   @PrimaryGeneratedColumn('uuid')
-  id: string;
+  id!: string;
 
-  @ApiProperty()
-  @Column()
-  patientId: string;
+  @Index()
+  @Column({ type: 'uuid' })
+  patientId!: string;
 
-  @ApiProperty()
-  @Column()
-  sessionId: string;
+  @Index()
+  @Column({ type: 'uuid' })
+  sessionId!: string;
 
-  @ApiProperty({ required: false })
-  @Column({ nullable: true })
-  doctorId: string;
+  @Index()
+  @Column({ type: 'uuid', nullable: true })
+  doctorId!: string | null;
 
-  @ApiProperty()
-  @Column()
-  measurementId: string;
+  /** One alert per reading: a redelivered stream entry cannot create a second one. */
+  @Index({ unique: true })
+  @Column({ type: 'uuid' })
+  measurementId!: string;
 
-  @ApiProperty({ enum: AlertLevel })
-  @Column({ type: 'enum', enum: AlertLevel })
-  level: AlertLevel;
+  @Column({ type: 'enum', enum: Object.values(AlertLevel), default: AlertLevel.Critical })
+  level!: AlertLevel;
 
-  @ApiProperty()
   @Column({ type: 'jsonb' })
-  values: Record<string, number>;
+  values!: VitalValues;
 
-  @ApiProperty()
-  @CreateDateColumn()
-  createdAt: Date;
+  @Column({ type: 'jsonb', default: () => `'[]'` })
+  reasons!: string[];
+
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt!: Date;
+}
+
+export function toAlertDto(alert: Alert): AlertDto {
+  return {
+    id: alert.id,
+    patientId: alert.patientId,
+    sessionId: alert.sessionId,
+    doctorId: alert.doctorId,
+    measurementId: alert.measurementId,
+    level: alert.level,
+    values: alert.values,
+    reasons: alert.reasons,
+    createdAt: alert.createdAt.toISOString(),
+  };
 }
