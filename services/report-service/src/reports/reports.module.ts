@@ -1,22 +1,13 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ReportsController } from './reports.controller';
+import { ReportLog } from './report-log.entity';
 import { ReportsService } from './reports.service';
-import { DataFetcherService } from './data-fetcher.service';
-import { PdfGeneratorService } from './pdf-generator.service';
-import { ExcelGeneratorService } from './excel-generator.service';
-import { EmailService } from './email.service';
-import { Report } from './report.entity';
+import { ReportsController } from './reports.controller';
+import { ReportMailer } from './report-mailer';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Report])],
+  imports: [TypeOrmModule.forFeature([ReportLog])],
   controllers: [ReportsController],
-  providers: [
-    ReportsService,
-    DataFetcherService,
-    PdfGeneratorService,
-    ExcelGeneratorService,
-    EmailService,
-  ],
+  providers: [ReportsService, ReportMailer],
 })
 export class ReportsModule {}
