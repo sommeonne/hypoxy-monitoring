@@ -1,12 +1,11 @@
 import { Module } from '@nestjs/common';
-import { AnalysisController } from './analysis.controller';
 import { AnalysisService } from './analysis.service';
-import { RedisModule } from '../redis/redis.module';
-import { RedisSubscriberService } from '../redis/redis-subscriber.service';
+import { AnalysisController } from './analysis.controller';
+import { MeasurementSubscriber } from './measurement-subscriber';
+import { InternalController } from '../internal/internal.controller';
 
 @Module({
-  imports: [RedisModule],
-  controllers: [AnalysisController],
-  providers: [AnalysisService, RedisSubscriberService],
+  controllers: [AnalysisController, InternalController],
+  providers: [AnalysisService, MeasurementSubscriber],
 })
 export class AnalysisModule {}

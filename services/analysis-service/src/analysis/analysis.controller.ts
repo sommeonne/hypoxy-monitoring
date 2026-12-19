@@ -1,27 +1,24 @@
-import { Controller, Post, Body } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiBody } from '@nestjs/swagger';
-import { AnalysisService } from './analysis.service';
-import { Measurement, AnalysisResult, ConcludeRequest, ConcludeResponse } from './thresholds';
-import { Roles } from '../common/roles.decorator';
-import { Role } from '../common/roles.enum';
+import { Body, Controller, HttpCode, HttpStatus, Post } from '@nestjs/common';
+import { ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Role, evaluateVitals, type VitalAnomaly } from '@hypoxy/contracts';
+import { Roles } from '@hypoxy/nest-common';
+import { VitalValuesDto } from './dto/analysis.dto';
+
+interface EvaluationDto {
+  critical: boolean;
+  anomalies: VitalAnomaly[];
+}
 
 @ApiTags('analysis')
 @Controller('analysis')
-@Roles(Role.Doctor)
 export class AnalysisController {
-  constructor(private readonly analysisService: AnalysisService) {}
-
-  @Post('analyze')
-  @ApiOperation({ summary: 'Manually analyze a measurement' })
-  @ApiBody({ description: 'Measurement data' })
-  analyze(@Body() measurement: Measurement): Promise<AnalysisResult> {
-    return this.analysisService.analyze(measurement);
-  }
-
-  @Post('conclude')
-  @ApiOperation({ summary: 'Compute hypoxia tolerance conclusion for a completed session' })
-  @ApiBody({ description: 'Final and first measurement values with optional patient baselines' })
-  conclude(@Body() req: ConcludeRequest): ConcludeResponse {
-    return this.analysisService.computeConclusion(req);
+  /** Checks values against the critical limits. Has no side effects: it never raises an alert. */
+  @Post('evaluate')
+  @Roles(Role.Doctor)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Check vitals against the critical limits (no alert is raised)' })
+  evaluate(@Body() values: VitalValuesDto): EvaluationDto {
+    const anomalies = evaluateVitals(values);
+    return { critical: anomalies.length > 0, anomalies };
   }
 }
