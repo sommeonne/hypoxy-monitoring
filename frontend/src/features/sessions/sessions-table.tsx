@@ -11,8 +11,10 @@ function durationOf(session: SessionDto): number {
   return session.summary?.durationSeconds ?? elapsedSeconds(session.startedAt, session.endedAt);
 }
 
+/** The alert count of an ended session. A live session has no summary yet, so it shows a dash. */
 function AlertCount({ count }: { count: number | undefined }) {
-  if (!count) return <span className="text-muted-foreground">0</span>;
+  if (count === undefined) return <span className="text-muted-foreground">—</span>;
+  if (count === 0) return <span className="text-muted-foreground">0</span>;
   return (
     <span className="text-destructive inline-flex items-center gap-1 font-semibold">
       <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} className="size-3.5" />
