@@ -11,8 +11,11 @@ let cachedKey: Buffer | null = null;
 /** Reads ENCRYPTION_KEY (64 hex chars = 32 bytes) once, on first use. */
 export function encryptionKey(env: NodeJS.ProcessEnv = process.env): Buffer {
   if (cachedKey) return cachedKey;
+  // An empty value (for example `ENCRYPTION_KEY=` in .env) counts as missing.
+  const trimmed = env.ENCRYPTION_KEY?.trim();
+  const configured = trimmed === '' ? undefined : trimmed;
   const raw =
-    env.ENCRYPTION_KEY ?? (env.NODE_ENV === 'production' ? undefined : DEV_KEY_HEX.padEnd(64, '0'));
+    configured ?? (env.NODE_ENV === 'production' ? undefined : DEV_KEY_HEX.padEnd(64, '0'));
   if (!raw || !/^[0-9a-fA-F]{64}$/.test(raw)) {
     throw new Error(
       'ENCRYPTION_KEY must be 64 hex characters (32 bytes). Generate one with `openssl rand -hex 32`.',

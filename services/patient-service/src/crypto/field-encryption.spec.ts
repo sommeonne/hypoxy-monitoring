@@ -45,6 +45,8 @@ describe('field encryption', () => {
     expect(() => encryptionKey({ NODE_ENV: 'production' })).toThrow();
     resetEncryptionKey();
     expect(encryptionKey({ NODE_ENV: 'development' })).toHaveLength(32);
+    resetEncryptionKey();
+    expect(encryptionKey({ NODE_ENV: 'development', ENCRYPTION_KEY: '' })).toHaveLength(32);
   });
 
   it('maps empty values to null in the transformer', () => {
