@@ -24,12 +24,12 @@ export class PatientsController {
   constructor(private readonly patients: PatientsService) {}
 
   @Get()
-  @Roles(Role.Doctor)
+  @Roles(Role.Doctor, Role.Admin)
   async findAll(
-    @CurrentUser() doctor: AuthUser,
+    @CurrentUser() user: AuthUser,
     @Query() filters: PatientFiltersDto,
   ): Promise<PatientDto[]> {
-    return (await this.patients.findForDoctor(doctor.id, filters)).map(toPatientDto);
+    return (await this.patients.findForUser(user, filters)).map(toPatientDto);
   }
 
   @Post()
@@ -45,12 +45,12 @@ export class PatientsController {
   }
 
   @Get(':id')
-  @Roles(Role.Doctor)
+  @Roles(Role.Doctor, Role.Patient, Role.Admin)
   async findOne(
     @Param('id', ParseUUIDPipe) id: string,
-    @CurrentUser() doctor: AuthUser,
+    @CurrentUser() user: AuthUser,
   ): Promise<PatientDto> {
-    return toPatientDto(await this.patients.findAccessible(id, doctor));
+    return toPatientDto(await this.patients.findAccessible(id, user));
   }
 
   @Put(':id')
@@ -64,9 +64,9 @@ export class PatientsController {
   }
 
   @Delete(':id')
-  @Roles(Role.Doctor)
+  @Roles(Role.Doctor, Role.Admin)
   @HttpCode(HttpStatus.NO_CONTENT)
-  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() doctor: AuthUser): Promise<void> {
-    return this.patients.remove(id, doctor);
+  remove(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() actor: AuthUser): Promise<void> {
+    return this.patients.remove(id, actor);
   }
 }

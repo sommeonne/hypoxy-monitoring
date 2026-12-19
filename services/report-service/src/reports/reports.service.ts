@@ -3,7 +3,6 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
-  Role,
   type AlertDto,
   type DoctorProfileDto,
   type MeasurementDto,
@@ -60,13 +59,11 @@ export class ReportsService {
           user,
         )
         .catch(() => null),
-      user.role === Role.Doctor
-        ? this.client.get<AlertDto[]>(
-            this.url('ALERT_SERVICE_URL'),
-            `/alerts?sessionId=${sessionId}`,
-            user,
-          )
-        : Promise.resolve(null),
+      this.client.get<AlertDto[]>(
+        this.url('ALERT_SERVICE_URL'),
+        `/alerts?sessionId=${sessionId}`,
+        user,
+      ),
     ]);
     const fallbackZone = this.config.get<string>('REPORT_TIME_ZONE', 'UTC');
     return {
@@ -100,8 +97,7 @@ export class ReportsService {
 
   async email(sessionId: string, user: AuthUser, timeZone?: string): Promise<void> {
     const data = await this.collect(sessionId, user, timeZone);
-    // The patient's copy: no alert table.
-    const pdf = await renderSessionPdf({ ...data, alerts: null });
+    const pdf = await renderSessionPdf(data);
     await this.mailer.send(data, pdf);
     await this.record(data, user, ReportKind.Email, data.patient.email);
   }

@@ -31,22 +31,25 @@ export class PatientsService {
     private readonly config: ConfigService,
   ) {}
 
-  findForDoctor(doctorId: string, filters: PatientFilters): Promise<Patient[]> {
-    const where: FindOptionsWhere<Patient> = { doctorId };
+  /** A doctor lists their own patients; an admin lists all of them. */
+  findForUser(user: AuthUser, filters: PatientFilters): Promise<Patient[]> {
+    const where: FindOptionsWhere<Patient> = user.role === Role.Admin ? {} : { doctorId: user.id };
     if (filters.cardNumber) where.cardNumber = ILike(`%${escapeLike(filters.cardNumber)}%`);
     if (filters.groupId) where.groupId = filters.groupId;
     return this.repo.find({ where, order: { cardNumber: 'ASC' } });
   }
 
   /**
-   * Returns a patient the caller may see: a doctor sees their own patients, a patient sees
-   * only their own record. Anything else is reported as missing, so ids cannot be probed.
+   * Returns a patient the caller may see: an admin sees every patient, a doctor their own
+   * patients, a patient only their own record. Anything else is reported as missing, so ids
+   * cannot be probed.
    */
   async findAccessible(id: string, user: AuthUser): Promise<Patient> {
     const patient = await this.repo.findOne({ where: { id } });
     const allowed =
       patient !== null &&
       (user.role === Role.Service ||
+        user.role === Role.Admin ||
         (user.role === Role.Doctor && patient.doctorId === user.id) ||
         (user.role === Role.Patient && user.patientId === patient.id));
     if (!allowed) throw new NotFoundException('Patient not found');
@@ -97,8 +100,8 @@ export class PatientsService {
     }
   }
 
-  async remove(id: string, doctor: AuthUser): Promise<void> {
-    const patient = await this.findAccessible(id, doctor);
+  async remove(id: string, actor: AuthUser): Promise<void> {
+    const patient = await this.findAccessible(id, actor);
     const { count } = await this.client.get<CountDto>(
       serviceUrl(this.config, 'SESSION_SERVICE_URL'),
       `/internal/patients/${patient.id}/active-sessions/count`,

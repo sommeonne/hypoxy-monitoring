@@ -111,7 +111,7 @@ export const DEMO_ACCOUNTS: readonly DemoAccount[] = [
   {
     role: UserRole.Patient,
     name: 'Taras Melnyk',
-    description: 'Sees his own sessions, results and doctor',
+    description: 'Sees their own sessions, results and doctor',
   },
 ];
 

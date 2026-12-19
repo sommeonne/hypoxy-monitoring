@@ -65,9 +65,17 @@ describe('AlertsService', () => {
 
   it('lists only the doctor’s own alerts', async () => {
     const doctor: AuthUser = { id: 'doctor-1', role: Role.Doctor, patientId: null };
-    await service.findForDoctor(doctor, { sessionId: 'session-1' });
+    await service.findForUser(doctor, { sessionId: 'session-1' });
     expect(repo.find).toHaveBeenCalledWith(
       expect.objectContaining({ where: { doctorId: 'doctor-1', sessionId: 'session-1' } }),
+    );
+  });
+
+  it('limits a patient to their own alerts, whatever filter they send', async () => {
+    const patient: AuthUser = { id: 'user-3', role: Role.Patient, patientId: 'patient-1' };
+    await service.findForUser(patient, { patientId: 'patient-2' });
+    expect(repo.find).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { patientId: 'patient-1' } }),
     );
   });
 });

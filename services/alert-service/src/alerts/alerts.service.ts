@@ -4,6 +4,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, type FindOptionsWhere } from 'typeorm';
 import {
   AlertLevel,
+  Role,
   REDIS_CHANNELS,
   type CountDto,
   type CriticalReading,
@@ -56,10 +57,12 @@ export class AlertsService {
     return alert;
   }
 
-  findForDoctor(doctor: AuthUser, filters: AlertFilters): Promise<Alert[]> {
-    const where: FindOptionsWhere<Alert> = { doctorId: doctor.id };
+  /** A doctor sees the alerts of their sessions; a patient sees the alerts of their own sessions. */
+  findForUser(user: AuthUser, filters: AlertFilters): Promise<Alert[]> {
+    const where: FindOptionsWhere<Alert> =
+      user.role === Role.Patient ? { patientId: user.patientId ?? '' } : { doctorId: user.id };
     if (filters.sessionId) where.sessionId = filters.sessionId;
-    if (filters.patientId) where.patientId = filters.patientId;
+    if (filters.patientId && user.role !== Role.Patient) where.patientId = filters.patientId;
     return this.repo.find({ where, order: { createdAt: 'DESC' }, take: LIST_LIMIT });
   }
 

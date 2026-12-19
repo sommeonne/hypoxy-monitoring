@@ -53,7 +53,7 @@ export class ReportsController {
   }
 
   @Get('excel')
-  @Roles(Role.Doctor)
+  @Roles(Role.Doctor, Role.Patient)
   @ApiProduces('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
   async excel(
     @Param('id', ParseUUIDPipe) id: string,

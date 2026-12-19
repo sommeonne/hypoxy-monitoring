@@ -135,9 +135,14 @@ export class SessionsService implements OnApplicationBootstrap, OnApplicationShu
     return session;
   }
 
-  findForPatient(patientId: string, doctor: AuthUser): Promise<Session[]> {
+  /** Sessions of one patient: for their doctor, or for the patient themself. */
+  findForPatient(patientId: string, user: AuthUser): Promise<Session[]> {
+    if (user.role === Role.Patient) {
+      if (user.patientId !== patientId) throw new NotFoundException('Patient not found');
+      return this.repo.find({ where: { patientId }, order: { startedAt: 'DESC' } });
+    }
     return this.repo.find({
-      where: { patientId, doctorId: doctor.id },
+      where: { patientId, doctorId: user.id },
       order: { startedAt: 'DESC' },
     });
   }

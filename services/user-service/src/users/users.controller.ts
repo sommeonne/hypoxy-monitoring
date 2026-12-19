@@ -31,8 +31,11 @@ export class UsersController {
 
   @Get(':id/profile')
   @Roles(Role.Doctor, Role.Patient)
-  async doctorProfile(@Param('id', ParseUUIDPipe) id: string): Promise<DoctorProfileDto> {
-    return toDoctorProfileDto(await this.users.findDoctor(id));
+  async doctorProfile(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() caller: AuthUser,
+  ): Promise<DoctorProfileDto> {
+    return toDoctorProfileDto(await this.users.findDoctorFor(id, caller));
   }
 
   @Get()

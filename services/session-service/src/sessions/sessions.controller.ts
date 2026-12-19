@@ -30,12 +30,12 @@ export class SessionsController {
   }
 
   @Get('patient/:patientId')
-  @Roles(Role.Doctor)
+  @Roles(Role.Doctor, Role.Patient)
   async forPatient(
     @Param('patientId', ParseUUIDPipe) patientId: string,
-    @CurrentUser() doctor: AuthUser,
+    @CurrentUser() user: AuthUser,
   ): Promise<SessionDto[]> {
-    return (await this.sessions.findForPatient(patientId, doctor)).map(toSessionDto);
+    return (await this.sessions.findForPatient(patientId, user)).map(toSessionDto);
   }
 
   @Get(':id')

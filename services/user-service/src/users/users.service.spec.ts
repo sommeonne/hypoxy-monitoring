@@ -136,6 +136,18 @@ describe('UsersService', () => {
     });
   });
 
+  describe('findDoctorFor', () => {
+    it('shows a patient only their own doctor', async () => {
+      const patient: AuthUser = { id: 'user-3', role: Role.Patient, patientId: 'patient-1' };
+      client.get.mockResolvedValue({ doctorId: 'doctor-1' });
+      repo.findOne.mockResolvedValue(makeUser({ id: 'doctor-1' }));
+      await expect(service.findDoctorFor('doctor-1', patient)).resolves.toMatchObject({
+        id: 'doctor-1',
+      });
+      await expect(service.findDoctorFor('doctor-2', patient)).rejects.toThrow(NotFoundException);
+    });
+  });
+
   describe('signInWithGoogle', () => {
     const profile = { googleId: 'g-1', email: 'Doc@Clinic.com', firstName: 'Olena', lastName: 'K' };
 

@@ -13,11 +13,11 @@ export class AlertsController {
   constructor(private readonly alerts: AlertsService) {}
 
   @Get()
-  @Roles(Role.Doctor)
+  @Roles(Role.Doctor, Role.Patient)
   async findAll(
-    @CurrentUser() doctor: AuthUser,
+    @CurrentUser() user: AuthUser,
     @Query() filters: AlertFiltersDto,
   ): Promise<AlertDto[]> {
-    return (await this.alerts.findForDoctor(doctor, filters)).map(toAlertDto);
+    return (await this.alerts.findForUser(user, filters)).map(toAlertDto);
   }
 }

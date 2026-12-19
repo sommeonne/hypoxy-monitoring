@@ -58,8 +58,10 @@ export class ReportMailer {
 
   async send(data: ReportData, pdf: Buffer): Promise<void> {
     if (!this.transporter) {
+      // SMTP_HOST is empty. Say so in the log, and keep the configuration out of the answer.
+      this.logger.warn('Report email requested, but SMTP_HOST is not set');
       throw new ServiceUnavailableException(
-        'Email delivery is not configured on this server (SMTP_HOST is empty)',
+        'Email is not set up on this server yet. Download the PDF instead.',
       );
     }
     const message = buildReportEmail(data);

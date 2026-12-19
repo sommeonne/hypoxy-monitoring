@@ -163,7 +163,7 @@ describe('ReportsService.collect', () => {
     return { service, client };
   }
 
-  it('reads the session with the caller identity and leaves alerts out for a patient', async () => {
+  it('reads everything with the caller identity, so access rules apply to a patient', async () => {
     const { service, client } = setup();
     const caller: AuthUser = { id: 'user-3', role: Role.Patient, patientId: 'patient-1' };
     const result = await service.collect('session-1', caller, 'Not/AZone');
@@ -173,7 +173,12 @@ describe('ReportsService.collect', () => {
       '/device/measurements/session-1',
       caller,
     );
-    expect(result.alerts).toBeNull();
+    expect(client.get).toHaveBeenCalledWith(
+      expect.any(String),
+      '/alerts?sessionId=session-1',
+      caller,
+    );
+    expect(result.alerts).toEqual([alert]);
     expect(result.doctor).toBeNull();
     expect(result.timeZone).toBe('UTC');
   });

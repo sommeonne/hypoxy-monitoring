@@ -10,8 +10,10 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Not, Repository } from 'typeorm';
 import {
+  Role,
   UserRole,
   type CountDto,
+  type PatientDto,
   type CreateStaffUserInput,
   type PatientAccountInput,
   type StaffRole,
@@ -76,6 +78,19 @@ export class UsersService implements OnApplicationBootstrap {
     return user;
   }
 
+  /** A doctor can read any doctor's profile; a patient only their own doctor's. */
+  async findDoctorFor(id: string, caller: AuthUser): Promise<User> {
+    if (caller.role === Role.Patient) {
+      const patient = await this.client.get<PatientDto>(
+        serviceUrl(this.config, 'PATIENT_SERVICE_URL'),
+        `/internal/patients/${caller.patientId ?? ''}`,
+        SERVICE_IDENTITY,
+      );
+      if (patient.doctorId !== id) throw new NotFoundException('Doctor not found');
+    }
+    return this.findDoctor(id);
+  }
+
   async createStaff(dto: CreateStaffUserInput): Promise<User> {
     await this.assertEmailFree(dto.email);
     const user = this.repo.create({
@@ -125,7 +140,7 @@ export class UsersService implements OnApplicationBootstrap {
       );
       if (count > 0) {
         throw new ConflictException(
-          `This doctor still has ${count} patient${count === 1 ? '' : 's'}. Remove or reassign them first.`,
+          `This doctor still has ${count} patient${count === 1 ? '' : 's'}. Delete them on the Patients page first.`,
         );
       }
     }

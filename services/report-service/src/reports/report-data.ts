@@ -6,7 +6,7 @@ import type {
   SessionDto,
 } from '@hypoxy/contracts';
 
-/** Everything a session report shows. Alerts are left out of patient reports. */
+/** Everything a session report shows. `alerts` is null when a report leaves them out. */
 export interface ReportData {
   session: SessionDto;
   patient: PatientDto;
