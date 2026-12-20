@@ -10,13 +10,16 @@ import {
   Post,
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { Role, type CreateSpecializationInput, type SpecializationDto } from '@hypoxy/contracts';
-import { Roles } from '@hypoxy/nest-common';
+import { Roles, trimValue } from '@hypoxy/nest-common';
 import { SpecializationsService } from './specializations.service';
 import { toSpecializationDto } from './specialization.entity';
 
-class CreateSpecializationDto implements CreateSpecializationInput {
+/** Exported for its test. Trimmed before the checks, so a name of spaces only is empty. */
+export class CreateSpecializationDto implements CreateSpecializationInput {
+  @Transform(trimValue)
   @IsString()
   @IsNotEmpty()
   @MaxLength(80)

@@ -22,6 +22,14 @@ describe('filterPatients', () => {
     expect(filterPatients([taras, iryna], { query: '  ', groupId: null })).toHaveLength(2);
   });
 
+  it('matches the phone only for a query that can be a phone number', () => {
+    expect(filterPatients([taras, iryna], { query: '+38 067 222', groupId: null })).toEqual([
+      iryna,
+    ]);
+    // Letters make it a card number or a name: the digits do not search the phones.
+    expect(filterPatients([taras, iryna], { query: 'ZZ-2223344', groupId: null })).toEqual([]);
+  });
+
   it('filters by group', () => {
     expect(filterPatients([taras, iryna], { query: '', groupId: 'g-2' })).toEqual([iryna]);
   });

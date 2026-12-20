@@ -4,13 +4,20 @@ function normalize(value: string): string {
   return value.toLocaleLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/** Matches name, card number, email or phone; and the group when one is chosen. */
+/** Digits, spaces and phone punctuation only: a query that can be a phone number. */
+const PHONE_QUERY = /^[\d\s()+-]+$/;
+
+/**
+ * Matches name, card number, email or phone; and the group when one is chosen. The phone
+ * is matched by its digits, and only for a query without letters, so a card number such
+ * as HX-1002 does not also find every phone number with 1002 in it.
+ */
 export function filterPatients(
   patients: readonly PatientDto[],
   { query, groupId }: { query: string; groupId: string | null },
 ): PatientDto[] {
   const needle = normalize(query);
-  const digits = query.replace(/\D/g, '');
+  const digits = PHONE_QUERY.test(query.trim()) ? query.replace(/\D/g, '') : '';
   return patients.filter((patient) => {
     if (groupId && patient.groupId !== groupId) return false;
     if (!needle) return true;

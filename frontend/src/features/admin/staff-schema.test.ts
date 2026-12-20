@@ -29,4 +29,17 @@ describe('staff form', () => {
       toCreateStaffInput(staffSchema.parse({ ...base, specializationId: '' })).specializationId,
     ).toBeNull();
   });
+
+  it('keeps the name limits of the API (60 characters)', () => {
+    const result = staffSchema.safeParse({
+      firstName: 'x'.repeat(61),
+      lastName: 'Morgan',
+      email: 'alex@example.com',
+      role: UserRole.Admin,
+      specializationId: '',
+    });
+    expect(result.error?.issues.map((issue) => issue.message)).toEqual([
+      'Use at most 60 characters',
+    ]);
+  });
 });

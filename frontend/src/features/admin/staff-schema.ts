@@ -7,8 +7,8 @@ import {
 import { z } from 'zod';
 
 export const staffSchema = z.object({
-  firstName: z.string().trim().min(1, 'Enter the first name').max(80, 'Use at most 80 characters'),
-  lastName: z.string().trim().min(1, 'Enter the last name').max(80, 'Use at most 80 characters'),
+  firstName: z.string().trim().min(1, 'Enter the first name').max(60, 'Use at most 60 characters'),
+  lastName: z.string().trim().min(1, 'Enter the last name').max(60, 'Use at most 60 characters'),
   email: z.string().trim().pipe(z.email('Enter a valid email address')),
   role: z.enum([UserRole.Doctor, UserRole.Admin], 'Choose a role'),
   specializationId: z.string().transform((value) => (value === '' ? null : value)),
