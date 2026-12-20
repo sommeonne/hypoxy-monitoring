@@ -1,3 +1,4 @@
+import type { RegistrationMode } from './registration';
 import type { UserRole } from './roles';
 
 export interface TokenResponse {
@@ -19,6 +20,7 @@ export interface AuthConfigDto {
   googleEnabled: boolean;
   demoEnabled: boolean;
   demoAccounts: DemoAccount[];
+  registration: RegistrationMode;
 }
 
 export interface DemoLoginInput {

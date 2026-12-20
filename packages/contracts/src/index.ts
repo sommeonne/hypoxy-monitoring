@@ -8,3 +8,4 @@ export * from './realtime';
 export * from './internal';
 export * from './demo';
 export * from './conclusion';
+export * from './registration';

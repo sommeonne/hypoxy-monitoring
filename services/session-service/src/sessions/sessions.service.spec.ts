@@ -1,4 +1,4 @@
-import { ConflictException, NotFoundException } from '@nestjs/common';
+import { ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { QueryFailedError, type Repository } from 'typeorm';
 import { REDIS_CHANNELS, Role, SessionStatus, type SessionStatsDto } from '@hypoxy/contracts';
@@ -102,7 +102,14 @@ describe('SessionsService', () => {
   }
 
   describe('start', () => {
-    beforeEach(() => client.get.mockResolvedValue({ id: 'patient-1', doctorId: doctor.id }));
+    const baseline = {
+      baselineHeartRate: 64,
+      baselineRespiratoryRate: 14,
+      baselineTidalVolume: 520,
+    };
+    beforeEach(() =>
+      client.get.mockResolvedValue({ id: 'patient-1', doctorId: doctor.id, ...baseline }),
+    );
 
     it('starts a session, routes the device to it and announces it', async () => {
       const session = await service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 });
@@ -119,10 +126,23 @@ describe('SessionsService', () => {
     });
 
     it('does not start a session for another doctor’s patient', async () => {
-      client.get.mockResolvedValue({ id: 'patient-1', doctorId: 'doctor-2' });
+      client.get.mockResolvedValue({ id: 'patient-1', doctorId: 'doctor-2', ...baseline });
       await expect(
         service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
       ).rejects.toThrow(NotFoundException);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('needs all three baseline vitals before the first session', async () => {
+      client.get.mockResolvedValue({
+        id: 'patient-1',
+        doctorId: doctor.id,
+        ...baseline,
+        baselineTidalVolume: null,
+      });
+      await expect(
+        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+      ).rejects.toThrow(UnprocessableEntityException);
       expect(repo.save).not.toHaveBeenCalled();
     });
 

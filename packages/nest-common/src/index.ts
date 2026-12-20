@@ -12,3 +12,4 @@ export * from './health/health.module';
 export * from './redis/redis.module';
 export * from './bootstrap';
 export * from './config/secrets';
+export * from './validation/patient-profile.dto';

@@ -78,6 +78,24 @@ export class UsersService implements OnApplicationBootstrap {
     return user;
   }
 
+  /** Every doctor, for patients who choose one when they register. */
+  findDoctors(): Promise<User[]> {
+    return this.repo.find({
+      where: { role: UserRole.Doctor },
+      order: { lastName: 'ASC', firstName: 'ASC' },
+    });
+  }
+
+  findPatientAccount(patientId: string): Promise<User | null> {
+    return this.repo.findOne({ where: { patientId, role: UserRole.Patient } });
+  }
+
+  /** Links a Google account, so the next sign-in finds this account by its Google id. */
+  linkGoogle(user: User, googleId: string): Promise<User> {
+    user.googleId = googleId;
+    return this.repo.save(user);
+  }
+
   /** A doctor can read any doctor's profile; a patient only their own doctor's. */
   async findDoctorFor(id: string, caller: AuthUser): Promise<User> {
     if (caller.role === Role.Patient) {

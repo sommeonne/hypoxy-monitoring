@@ -5,6 +5,7 @@ import {
   NotFoundException,
   OnApplicationBootstrap,
   OnApplicationShutdown,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -14,6 +15,7 @@ import {
   Role,
   SessionStatus,
   activeSessionKey,
+  hasBaselineVitals,
   type ActiveSessionPointer,
   type ConclusionDto,
   type CountDto,
@@ -75,6 +77,11 @@ export class SessionsService implements OnApplicationBootstrap, OnApplicationShu
         throw error;
       });
     if (patient?.doctorId !== doctor.id) throw new NotFoundException('Patient not found');
+    if (!hasBaselineVitals(patient)) {
+      throw new UnprocessableEntityException(
+        'Add the patient’s baseline vitals before you start a session',
+      );
+    }
 
     if (await this.repo.exists({ where: { doctorId: doctor.id, status: SessionStatus.Active } })) {
       throw new ConflictException(

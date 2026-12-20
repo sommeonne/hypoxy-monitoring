@@ -97,7 +97,7 @@ describe('PatientsService', () => {
 
   describe('create', () => {
     it('creates the sign-in account with the same id, then the record', async () => {
-      const patient = await service.create(doctor, input);
+      const patient = await service.create(doctor.id, input);
       const [, path, , body] = client.put.mock.calls[0] as [string, string, AuthUser, unknown];
       expect(path).toBe(`/internal/patient-accounts/${patient.id}`);
       expect(body).toEqual({ email: 'taras@example.com', firstName: 'Taras', lastName: 'Melnyk' });
@@ -106,19 +106,19 @@ describe('PatientsService', () => {
 
     it('refuses a card number in use', async () => {
       repo.exists.mockResolvedValue(true);
-      await expect(service.create(doctor, input)).rejects.toThrow(ConflictException);
+      await expect(service.create(doctor.id, input)).rejects.toThrow(ConflictException);
       expect(client.put).not.toHaveBeenCalled();
     });
 
     it('removes the account again when the insert fails', async () => {
       repo.save.mockRejectedValue(new Error('db down'));
-      await expect(service.create(doctor, input)).rejects.toThrow('db down');
+      await expect(service.create(doctor.id, input)).rejects.toThrow('db down');
       expect(client.delete).toHaveBeenCalledTimes(1);
     });
 
     it('rejects an unknown group', async () => {
       groups.findOne.mockRejectedValue(new NotFoundException());
-      await expect(service.create(doctor, { ...input, groupId: 'g-x' })).rejects.toThrow(
+      await expect(service.create(doctor.id, { ...input, groupId: 'g-x' })).rejects.toThrow(
         BadRequestException,
       );
     });
@@ -162,6 +162,54 @@ describe('PatientsService', () => {
         '/internal/patient-accounts/patient-1',
         expect.anything(),
       );
+    });
+  });
+  describe('registerSelf', () => {
+    it('stores the patient for the chosen doctor with a generated card number', async () => {
+      const { cardNumber: _card, groupId: _group, ...profile } = input;
+      const patient = await service.registerSelf({ ...profile, doctorId: 'doctor-7' });
+      expect(patient.doctorId).toBe('doctor-7');
+      expect(patient.cardNumber).toMatch(/^HX-\d{6}$/);
+      expect(patient.groupId).toBeNull();
+      expect(patient.baselineHeartRate).toBeNull();
+      expect(client.put).toHaveBeenCalledWith(
+        expect.any(String),
+        expect.stringMatching(/^\/internal\/patient-accounts\//),
+        expect.anything(),
+        { email: input.email, firstName: input.firstName, lastName: input.lastName },
+      );
+    });
+
+    it('gives up after five card numbers in a row are taken', async () => {
+      const { cardNumber: _card, groupId: _group, ...profile } = input;
+      repo.exists.mockResolvedValue(true);
+      await expect(service.registerSelf({ ...profile, doctorId: 'doctor-7' })).rejects.toThrow(
+        ConflictException,
+      );
+      expect(repo.exists).toHaveBeenCalledTimes(5);
+      expect(client.put).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('setBaseline', () => {
+    const baseline = {
+      baselineHeartRate: 62,
+      baselineRespiratoryRate: 14,
+      baselineTidalVolume: 500,
+    };
+
+    it('writes the three vitals for the patient’s own doctor', async () => {
+      repo.findOne.mockResolvedValue(makePatient());
+      await service.setBaseline('patient-1', doctor, baseline);
+      expect(repo.update).toHaveBeenCalledWith({ id: 'patient-1' }, baseline);
+    });
+
+    it('hides another doctor’s patient behind a 404', async () => {
+      repo.findOne.mockResolvedValue(makePatient());
+      await expect(service.setBaseline('patient-1', otherDoctor, baseline)).rejects.toThrow(
+        NotFoundException,
+      );
+      expect(repo.update).not.toHaveBeenCalled();
     });
   });
 });

@@ -41,22 +41,50 @@ export interface PatientDto {
   updatedAt: IsoDateString;
 }
 
-export interface PatientInput {
-  cardNumber: string;
+/** What a patient tells about themselves: the part of the record they can fill in. */
+export interface PatientProfileInput {
   firstName: string;
   lastName: string;
   patronymic?: string | null;
+  /** Calendar date, `YYYY-MM-DD`. */
   dateOfBirth: string;
   gender: Gender;
-  groupId?: string | null;
   height: number;
   weight: number;
   address: string;
   phone: string;
+  /** The patient signs in with this email. */
   email: string;
+}
+
+/** Resting values that a session compares the reaction to hypoxia with. */
+export interface BaselineVitals {
+  baselineHeartRate: number;
+  baselineRespiratoryRate: number;
+  baselineTidalVolume: number;
+}
+
+export interface PatientInput extends PatientProfileInput {
+  cardNumber: string;
+  groupId?: string | null;
   baselineHeartRate?: number | null;
   baselineRespiratoryRate?: number | null;
   baselineTidalVolume?: number | null;
+}
+
+type BaselineFields = {
+  [K in keyof BaselineVitals]: number | null | undefined;
+};
+
+/** True when all three baseline vitals are on file. A session cannot start without them. */
+export function hasBaselineVitals<T extends BaselineFields>(
+  patient: T,
+): patient is T & BaselineVitals {
+  return (
+    patient.baselineHeartRate != null &&
+    patient.baselineRespiratoryRate != null &&
+    patient.baselineTidalVolume != null
+  );
 }
 
 export interface PatientFilters {

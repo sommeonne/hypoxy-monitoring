@@ -51,6 +51,7 @@ describe('AuthService', () => {
       googleEnabled: false,
       demoEnabled: false,
       demoAccounts: [],
+      registration: 'closed',
     });
   });
 

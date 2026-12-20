@@ -1,7 +1,6 @@
 import { Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
-import { randomBytes } from 'node:crypto';
 import {
   DEMO_ACCOUNTS,
   DEMO_USERS,
@@ -13,15 +12,12 @@ import {
 } from '@hypoxy/contracts';
 import { UsersService } from '../users/users.service';
 import type { User } from '../users/user.entity';
+import { ExpiringStore } from './expiring-store';
 import { isGoogleConfigured } from './google.strategy';
+import { registrationMode } from './registration-mode';
 
 const CODE_TTL_MS = 60_000;
 const MAX_PENDING_CODES = 1000;
-
-interface PendingCode {
-  token: TokenResponse;
-  expiresAt: number;
-}
 
 @Injectable()
 export class AuthService {
@@ -30,7 +26,7 @@ export class AuthService {
    * JWT never shows up in browser history or server logs. In memory, because this service
    * runs as one instance.
    */
-  private readonly pendingCodes = new Map<string, PendingCode>();
+  private readonly pendingCodes = new ExpiringStore<TokenResponse>(CODE_TTL_MS, MAX_PENDING_CODES);
 
   constructor(
     private readonly jwt: JwtService,
@@ -44,6 +40,7 @@ export class AuthService {
       googleEnabled: isGoogleConfigured(this.config),
       demoEnabled,
       demoAccounts: demoEnabled ? [...DEMO_ACCOUNTS] : [],
+      registration: registrationMode(this.config),
     };
   }
 
@@ -60,22 +57,17 @@ export class AuthService {
   }
 
   createCode(user: User, now = Date.now()): string {
-    this.dropExpiredCodes(now);
-    if (this.pendingCodes.size >= MAX_PENDING_CODES) {
+    const code = this.pendingCodes.add(this.signToken(user), now);
+    if (code === null) {
       throw new UnauthorizedException('Too many pending sign-ins. Try again in a minute.');
     }
-    const code = randomBytes(32).toString('hex');
-    this.pendingCodes.set(code, { token: this.signToken(user), expiresAt: now + CODE_TTL_MS });
     return code;
   }
 
   exchangeCode(code: string, now = Date.now()): TokenResponse {
-    const entry = this.pendingCodes.get(code);
-    this.pendingCodes.delete(code);
-    if (!entry || entry.expiresAt < now) {
-      throw new UnauthorizedException('The sign-in link has expired. Sign in again.');
-    }
-    return entry.token;
+    const token = this.pendingCodes.take(code, now);
+    if (!token) throw new UnauthorizedException('The sign-in link has expired. Sign in again.');
+    return token;
   }
 
   async demoLogin(role: UserRole): Promise<TokenResponse> {
@@ -86,11 +78,5 @@ export class AuthService {
 
   private isDemoEnabled(): boolean {
     return isDemoMode({ DEMO_MODE: this.config.get<string>('DEMO_MODE') });
-  }
-
-  private dropExpiredCodes(now: number): void {
-    for (const [code, entry] of this.pendingCodes) {
-      if (entry.expiresAt < now) this.pendingCodes.delete(code);
-    }
   }
 }

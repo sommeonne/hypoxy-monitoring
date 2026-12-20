@@ -15,7 +15,7 @@ import { ApiTags } from '@nestjs/swagger';
 import { Role, type PatientDto } from '@hypoxy/contracts';
 import { CurrentUser, Roles, type AuthUser } from '@hypoxy/nest-common';
 import { PatientsService } from './patients.service';
-import { PatientFiltersDto, PatientInputDto } from './dto/patient.dto';
+import { BaselineVitalsDto, PatientFiltersDto, PatientInputDto } from './dto/patient.dto';
 import { toPatientDto } from './patient.entity';
 
 @ApiTags('patients')
@@ -35,7 +35,7 @@ export class PatientsController {
   @Post()
   @Roles(Role.Doctor)
   async create(@CurrentUser() doctor: AuthUser, @Body() dto: PatientInputDto): Promise<PatientDto> {
-    return toPatientDto(await this.patients.create(doctor, dto));
+    return toPatientDto(await this.patients.create(doctor.id, dto));
   }
 
   @Get('me')
@@ -61,6 +61,17 @@ export class PatientsController {
     @Body() dto: PatientInputDto,
   ): Promise<PatientDto> {
     return toPatientDto(await this.patients.update(id, doctor, dto));
+  }
+
+  /** Doctors measure the resting vitals at the first visit; sessions need them. */
+  @Put(':id/baseline')
+  @Roles(Role.Doctor, Role.Admin)
+  async setBaseline(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+    @Body() dto: BaselineVitalsDto,
+  ): Promise<PatientDto> {
+    return toPatientDto(await this.patients.setBaseline(id, user, dto));
   }
 
   @Delete(':id')

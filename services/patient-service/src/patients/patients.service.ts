@@ -7,14 +7,16 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { randomUUID } from 'node:crypto';
+import { randomInt, randomUUID } from 'node:crypto';
 import { ILike, Not, Repository, type FindOptionsWhere } from 'typeorm';
 import {
   Role,
+  type BaselineVitals,
   type CountDto,
   type PatientAccountInput,
   type PatientFilters,
   type PatientInput,
+  type SelfRegisteredPatientInput,
 } from '@hypoxy/contracts';
 import { SERVICE_IDENTITY, ServiceClient, serviceUrl, type AuthUser } from '@hypoxy/nest-common';
 import { Patient } from './patient.entity';
@@ -67,18 +69,42 @@ export class PatientsService {
     return { count: await this.repo.count({ where: { doctorId } }) };
   }
 
-  async create(doctor: AuthUser, dto: PatientInput): Promise<Patient> {
+  async create(doctorId: string, dto: PatientInput): Promise<Patient> {
     await this.assertCardNumberFree(dto.cardNumber);
     await this.assertGroupExists(dto.groupId);
     const id = randomUUID();
     // The account comes first: a taken email fails here, before anything is stored.
     await this.upsertAccount(id, accountInput(dto));
     try {
-      return await this.repo.save(this.repo.create({ ...normalize(dto), id, doctorId: doctor.id }));
+      return await this.repo.save(this.repo.create({ ...normalize(dto), id, doctorId }));
     } catch (error) {
       await this.removeAccount(id);
       throw error;
     }
+  }
+
+  /**
+   * Stores a patient who registered by themselves. user-service has already checked the
+   * doctor and the email. The clinic's fields stay empty: the card number is generated, and
+   * the doctor adds the group and the baseline vitals.
+   */
+  async registerSelf(dto: SelfRegisteredPatientInput): Promise<Patient> {
+    const { doctorId, ...profile } = dto;
+    return this.create(doctorId, { ...profile, cardNumber: await this.freeCardNumber() });
+  }
+
+  /** Records the resting vitals that sessions compare with. */
+  async setBaseline(id: string, user: AuthUser, dto: BaselineVitals): Promise<Patient> {
+    const patient = await this.findAccessible(id, user);
+    await this.repo.update(
+      { id: patient.id },
+      {
+        baselineHeartRate: dto.baselineHeartRate,
+        baselineRespiratoryRate: dto.baselineRespiratoryRate,
+        baselineTidalVolume: dto.baselineTidalVolume,
+      },
+    );
+    return this.findAccessible(id, user);
   }
 
   async update(id: string, doctor: AuthUser, dto: PatientInput): Promise<Patient> {
@@ -121,6 +147,18 @@ export class PatientsService {
       },
     });
     if (taken) throw new ConflictException(`Card number ${cardNumber} is already in use`);
+  }
+
+  private async freeCardNumber(): Promise<string> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const candidate = `HX-${String(randomInt(100_000, 1_000_000))}`;
+      const taken = await this.repo.exists({
+        where: { cardNumber: ILike(candidate) },
+        withDeleted: true,
+      });
+      if (!taken) return candidate;
+    }
+    throw new ConflictException('Could not pick a free card number. Try again.');
   }
 
   private async assertGroupExists(groupId: string | null | undefined): Promise<void> {

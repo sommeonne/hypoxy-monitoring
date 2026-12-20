@@ -2,8 +2,13 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PassportStrategy } from '@nestjs/passport';
 import { Strategy, type Profile } from 'passport-google-oauth20';
-import { UsersService } from '../users/users.service';
+import { UsersService, type GoogleProfile } from '../users/users.service';
 import type { User } from '../users/user.entity';
+
+/** A Google account with no account here yet. It may register as a patient. */
+export class UnregisteredGoogleUser {
+  constructor(readonly profile: GoogleProfile) {}
+}
 
 export function isGoogleConfigured(config: ConfigService): boolean {
   return Boolean(
@@ -28,20 +33,24 @@ export class GoogleStrategy extends PassportStrategy(Strategy, 'google') {
     });
   }
 
-  /** Returns false for an email without an account, so the callback can explain it. */
+  /**
+   * Returns the account, or the Google profile when the email has no account yet, so the
+   * callback can offer registration. False when Google sent no email.
+   */
   async validate(
     _accessToken: string,
     _refreshToken: string,
     profile: Profile,
-  ): Promise<User | false> {
+  ): Promise<User | UnregisteredGoogleUser | false> {
     const email = profile.emails?.[0]?.value;
     if (!email) return false;
-    const user = await this.users.signInWithGoogle({
+    const googleProfile: GoogleProfile = {
       googleId: profile.id,
       email,
       firstName: profile.name?.givenName ?? '',
       lastName: profile.name?.familyName ?? '',
-    });
-    return user ?? false;
+    };
+    const user = await this.users.signInWithGoogle(googleProfile);
+    return user ?? new UnregisteredGoogleUser(googleProfile);
   }
 }

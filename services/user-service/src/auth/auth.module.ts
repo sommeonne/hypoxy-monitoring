@@ -5,6 +5,7 @@ import { PassportModule } from '@nestjs/passport';
 import { DEV_JWT_SECRET, readSecret } from '@hypoxy/nest-common';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
+import { RegistrationService } from './registration.service';
 import { GoogleStrategy, isGoogleConfigured } from './google.strategy';
 import { GoogleAuthGuard, GoogleEnabledGuard } from './google-auth.guard';
 import { UsersModule } from '../users/users.module';
@@ -41,6 +42,12 @@ const googleStrategyProvider: Provider = {
     UsersModule,
   ],
   controllers: [AuthController],
-  providers: [AuthService, googleStrategyProvider, GoogleEnabledGuard, GoogleAuthGuard],
+  providers: [
+    AuthService,
+    RegistrationService,
+    googleStrategyProvider,
+    GoogleEnabledGuard,
+    GoogleAuthGuard,
+  ],
 })
 export class AuthModule {}
