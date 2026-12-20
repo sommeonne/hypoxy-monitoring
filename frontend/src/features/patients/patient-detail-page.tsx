@@ -17,6 +17,7 @@ import { SessionsTable } from '@/features/sessions/sessions-table';
 import { StartSessionDialog } from '@/features/sessions/start-session-dialog';
 import { PatientFormDialog } from './patient-form-dialog';
 import { PatientProfileCard } from './patient-profile-card';
+import { BASELINE_STEP } from './patient-schema';
 import { usePatientQuery } from './queries';
 
 export function PatientDetailPage() {
@@ -25,6 +26,7 @@ export function PatientDetailPage() {
   const sessions = usePatientSessionsQuery(patientId);
   const active = useActiveSessionQuery();
   const [editOpen, setEditOpen] = useState(false);
+  const [editStep, setEditStep] = useState(0);
   const [startOpen, setStartOpen] = useState(false);
 
   const back = (
@@ -104,6 +106,7 @@ export function PatientDetailPage() {
             <Button
               variant="outline"
               onClick={() => {
+                setEditStep(0);
                 setEditOpen(true);
               }}
             >
@@ -118,7 +121,13 @@ export function PatientDetailPage() {
       <ActiveSessionBanner hideForPatientId={data.id} />
 
       <div className="grid items-start gap-5 lg:grid-cols-3">
-        <PatientProfileCard patient={data} />
+        <PatientProfileCard
+          patient={data}
+          onAddBaseline={() => {
+            setEditStep(BASELINE_STEP);
+            setEditOpen(true);
+          }}
+        />
 
         <div className="min-w-0 space-y-5 lg:col-span-2">
           {completed.length >= 2 ? (
@@ -161,7 +170,12 @@ export function PatientDetailPage() {
         </div>
       </div>
 
-      <PatientFormDialog open={editOpen} onOpenChange={setEditOpen} patient={data} />
+      <PatientFormDialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        patient={data}
+        initialStep={editStep}
+      />
       <StartSessionDialog patient={data} open={startOpen} onOpenChange={setStartOpen} />
     </Page>
   );

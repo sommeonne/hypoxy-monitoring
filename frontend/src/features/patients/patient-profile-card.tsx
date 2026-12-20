@@ -1,14 +1,18 @@
-import { ageOn, formatVital, type PatientDto } from '@hypoxy/contracts';
+import { ageOn, formatVital, hasBaselineVitals, type PatientDto } from '@hypoxy/contracts';
 import { InfoList } from '@/components/common/info-list';
+import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { bodyMassIndex, formatDate, formatNumber } from '@/lib/format';
 
 export function PatientProfileCard({
   patient,
   title = 'Profile',
+  onAddBaseline,
 }: {
   patient: PatientDto;
   title?: string;
+  /** For the doctor: opens the baseline form. The patient's own view leaves it out. */
+  onAddBaseline?: () => void;
 }) {
   const bmi = bodyMassIndex(patient.height, patient.weight);
   return (
@@ -72,11 +76,18 @@ export function PatientProfileCard({
               },
             ]}
           />
-          {patient.baselineHeartRate == null && patient.baselineRespiratoryRate == null ? (
+          {hasBaselineVitals(patient) ? null : onAddBaseline ? (
+            <div className="bg-warning-container text-warning-container-foreground flex flex-wrap items-center justify-between gap-2 rounded-md px-3 py-2">
+              <p className="text-[11px] leading-4">A session cannot start without them.</p>
+              <Button size="sm" variant="outline" onClick={onAddBaseline}>
+                Add baseline vitals
+              </Button>
+            </div>
+          ) : (
             <p className="text-muted-foreground text-[11px]">
-              No baseline: each session compares with its first reading.
+              Your doctor records them at your first visit, before the first session.
             </p>
-          ) : null}
+          )}
         </div>
       </CardContent>
     </Card>

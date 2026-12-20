@@ -1,62 +1,76 @@
 import { zodResolver } from '@hookform/resolvers/zod';
-import { GENDERS, fullName, type PatientDto } from '@hypoxy/contracts';
+import { fullName, type PatientDto } from '@hypoxy/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, type ReactNode } from 'react';
-import { Controller, useForm } from 'react-hook-form';
+import { useEffect, type SyntheticEvent } from 'react';
+import { FormProvider, useForm, type FieldErrors } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router';
 import { patientsApi } from '@/api/patients';
 import { FormDialog } from '@/components/common/form-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Select, type SelectOption } from '@/components/ui/select';
+import { DialogClose } from '@/components/ui/dialog';
 import { Spinner } from '@/components/ui/spinner';
+import { StepIndicator } from '@/components/ui/step-indicator';
+import { useSteps } from '@/hooks/use-steps';
 import { getErrorMessage } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
 import {
+  BaselineFields,
+  BodyFields,
+  ContactFields,
+  GroupField,
+  PersonalFields,
+} from './patient-fields';
+import {
+  PATIENT_FORM_STEPS,
+  firstStepWith,
   patientSchema,
   toPatientFormValues,
   type PatientFormOutput,
   type PatientFormValues,
 } from './patient-schema';
-import { useGroupsQuery } from './queries';
+
+const STEP_LABELS = PATIENT_FORM_STEPS.map((step) => step.label);
 
 interface PatientFormDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Edit this patient. Leave empty to add a new one. */
   patient?: PatientDto | null;
+  /** The step to open first, for example the baseline vitals. */
+  initialStep?: number;
 }
 
-function FieldGroup({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <fieldset className="space-y-3">
-      <legend className="font-brand mb-3 text-xs font-semibold">{title}</legend>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{children}</div>
-    </fieldset>
-  );
-}
-
-const unit = (text: string) => <span className="text-muted-foreground text-xs">{text}</span>;
-
-export function PatientFormDialog({ open, onOpenChange, patient }: PatientFormDialogProps) {
+/**
+ * Adds or edits a patient in four short steps. A new patient goes step by step, and each
+ * step is checked before the next one opens. When editing, every step opens at once and
+ * the changes can be saved from any step.
+ */
+export function PatientFormDialog({
+  open,
+  onOpenChange,
+  patient,
+  initialStep = 0,
+}: PatientFormDialogProps) {
   const isEdit = Boolean(patient);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const groups = useGroupsQuery();
+  const steps = useSteps(PATIENT_FORM_STEPS.length);
+  const resetSteps = steps.reset;
 
   const form = useForm<PatientFormValues, unknown, PatientFormOutput>({
     resolver: zodResolver(patientSchema),
     defaultValues: toPatientFormValues(patient),
     mode: 'onTouched',
   });
-  const { register, control, handleSubmit, reset, formState } = form;
-  const { errors, isDirty } = formState;
+  const { handleSubmit, reset, trigger, formState } = form;
 
   useEffect(() => {
-    if (open) reset(toPatientFormValues(patient));
-  }, [open, patient, reset]);
+    if (!open) return;
+    reset(toPatientFormValues(patient));
+    resetSteps({ start: initialStep, allCompleted: Boolean(patient) });
+  }, [open, patient, initialStep, reset, resetSteps]);
 
   const save = useMutation({
     mutationFn: (input: PatientFormOutput) =>
@@ -71,207 +85,112 @@ export function PatientFormDialog({ open, onOpenChange, patient }: PatientFormDi
     },
   });
 
-  const genderOptions = useMemo<SelectOption[]>(
-    () => GENDERS.map((g) => ({ value: g, label: g })),
-    [],
+  const step = PATIENT_FORM_STEPS[steps.current] ?? PATIENT_FORM_STEPS[0];
+
+  async function next() {
+    if (await trigger([...step.fields])) steps.completeCurrent();
+  }
+
+  const submit = handleSubmit(
+    (values) => {
+      save.mutate(values);
+    },
+    // Open the first step with a problem, so the message is in view.
+    (errors: FieldErrors<PatientFormValues>) => {
+      const index = firstStepWith(PATIENT_FORM_STEPS, Object.keys(errors));
+      if (index >= 0) steps.goTo(index);
+    },
   );
-  const groupOptions = useMemo<SelectOption[]>(
-    () => [
-      { value: '', label: 'No group' },
-      ...(groups.data ?? []).map((group) => ({
-        value: group.id,
-        label: `Group ${String(group.number)}`,
-      })),
-    ],
-    [groups.data],
-  );
+
+  function onFormSubmit(event: SyntheticEvent<HTMLFormElement>) {
+    event.preventDefault();
+    // Enter moves on while a new patient is not finished; it saves an edited one.
+    if (!isEdit && !steps.isLast) void next();
+    else void submit();
+  }
+
+  const saveLabel = isEdit ? 'Save changes' : 'Add patient';
 
   return (
     <FormDialog
       open={open}
-      onOpenChange={(next) => {
-        if (!next) save.reset();
-        onOpenChange(next);
+      onOpenChange={(nextOpen) => {
+        if (!nextOpen) save.reset();
+        onOpenChange(nextOpen);
       }}
-      isDirty={isDirty && !save.isSuccess}
-      title={isEdit ? 'Edit patient' : 'Add patient'}
+      isDirty={formState.isDirty && !save.isSuccess}
+      title={isEdit ? `Edit ${patient ? fullName(patient) : 'patient'}` : 'Add patient'}
       description={
         isEdit
           ? 'Changes apply to new sessions and reports.'
-          : 'The patient signs in to their cabinet with the Google account of this email.'
+          : 'The patient signs in to their cabinet with the Google account of their email.'
       }
       className="sm:max-w-2xl"
     >
-      <form
-        noValidate
-        className="space-y-6"
-        onSubmit={(event) => {
-          void handleSubmit((values) => {
-            save.mutate(values);
-          })(event);
-        }}
-      >
-        <FieldGroup title="Identity">
-          <Input
-            label="Card number"
-            autoComplete="off"
-            error={errors.cardNumber?.message}
-            {...register('cardNumber')}
+      <FormProvider {...form}>
+        <form noValidate className="space-y-6" onSubmit={onFormSubmit}>
+          <StepIndicator
+            steps={STEP_LABELS}
+            current={steps.current}
+            completed={steps.completed}
+            onStepClick={steps.goTo}
           />
-          <Input
-            label="Last name"
-            autoComplete="family-name"
-            error={errors.lastName?.message}
-            {...register('lastName')}
-          />
-          <Input
-            label="First name"
-            autoComplete="given-name"
-            error={errors.firstName?.message}
-            {...register('firstName')}
-          />
-          <Input
-            label="Patronymic"
-            supportingText="Optional"
-            autoComplete="additional-name"
-            error={errors.patronymic?.message}
-            {...register('patronymic')}
-          />
-          <Input
-            label="Date of birth"
-            type="date"
-            max={new Date().toISOString().slice(0, 10)}
-            error={errors.dateOfBirth?.message}
-            {...register('dateOfBirth')}
-          />
-          <Controller
-            control={control}
-            name="gender"
-            render={({ field, fieldState }) => (
-              <Select
-                label="Gender"
-                options={genderOptions}
-                value={field.value || null}
-                onValueChange={(value) => {
-                  field.onChange(value ?? '');
-                  field.onBlur();
-                }}
-                error={fieldState.error?.message}
-                placeholder="Choose"
-              />
-            )}
-          />
-        </FieldGroup>
 
-        <FieldGroup title="Contact">
-          <Input
-            label="Email"
-            type="email"
-            autoComplete="email"
-            supportingText="Used for the patient's sign-in and session reports"
-            error={errors.email?.message}
-            {...register('email')}
-          />
-          <Input
-            label="Phone"
-            type="tel"
-            autoComplete="tel"
-            error={errors.phone?.message}
-            {...register('phone')}
-          />
-          <div className="sm:col-span-2">
-            <Input
-              label="Address"
-              autoComplete="street-address"
-              error={errors.address?.message}
-              {...register('address')}
-            />
+          <section aria-label={step.label} className="min-h-56 space-y-3">
+            {steps.current === 0 ? <PersonalFields withCardNumber /> : null}
+            {steps.current === 1 ? (
+              <ContactFields emailHint="Used for the patient's sign-in and session reports" />
+            ) : null}
+            {steps.current === 2 ? (
+              <BodyFields>
+                <GroupField />
+              </BodyFields>
+            ) : null}
+            {steps.current === 3 ? (
+              <>
+                <p className="text-muted-foreground text-xs leading-5">
+                  Resting values, measured before the first session. The reaction to hypoxia is
+                  judged against them. You can add them later, but a session cannot start without
+                  them.
+                </p>
+                <BaselineFields />
+              </>
+            ) : null}
+          </section>
+
+          {save.isError ? (
+            <Alert variant="destructive">
+              <AlertDescription>{getErrorMessage(save.error)}</AlertDescription>
+            </Alert>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {steps.isFirst ? null : (
+              <Button type="button" variant="ghost" onClick={steps.back}>
+                Back
+              </Button>
+            )}
+            <div className="ml-auto flex flex-wrap justify-end gap-2">
+              <DialogClose>Cancel</DialogClose>
+              {steps.isLast ? null : (
+                <Button
+                  type="button"
+                  variant={isEdit ? 'outline' : 'default'}
+                  onClick={() => void next()}
+                >
+                  Next
+                </Button>
+              )}
+              {isEdit || steps.isLast ? (
+                <Button type="submit" disabled={save.isPending}>
+                  {save.isPending ? <Spinner data-icon="inline-start" /> : null}
+                  {saveLabel}
+                </Button>
+              ) : null}
+            </div>
           </div>
-        </FieldGroup>
-
-        <FieldGroup title="Body and group">
-          <Input
-            label="Height"
-            inputMode="decimal"
-            rightSlot={unit('cm')}
-            error={errors.height?.message}
-            {...register('height')}
-          />
-          <Input
-            label="Weight"
-            inputMode="decimal"
-            rightSlot={unit('kg')}
-            error={errors.weight?.message}
-            {...register('weight')}
-          />
-          <Controller
-            control={control}
-            name="groupId"
-            render={({ field }) => (
-              <Select
-                label="Group"
-                options={groupOptions}
-                value={field.value}
-                onValueChange={(value) => {
-                  field.onChange(value ?? '');
-                }}
-                placeholder="No group"
-              />
-            )}
-          />
-        </FieldGroup>
-
-        <FieldGroup title="Baseline vitals">
-          <p className="text-muted-foreground -mt-1 text-xs sm:col-span-2">
-            Resting values judge the reaction to hypoxia. Leave them empty to compare with the first
-            reading of each session.
-          </p>
-          <Input
-            label="Heart rate"
-            inputMode="numeric"
-            rightSlot={unit('bpm')}
-            error={errors.baselineHeartRate?.message}
-            {...register('baselineHeartRate')}
-          />
-          <Input
-            label="Respiratory rate"
-            inputMode="decimal"
-            rightSlot={unit('/min')}
-            error={errors.baselineRespiratoryRate?.message}
-            {...register('baselineRespiratoryRate')}
-          />
-          <Input
-            label="Tidal volume"
-            inputMode="numeric"
-            rightSlot={unit('mL')}
-            error={errors.baselineTidalVolume?.message}
-            {...register('baselineTidalVolume')}
-          />
-        </FieldGroup>
-
-        {save.isError ? (
-          <Alert variant="destructive">
-            <AlertDescription>{getErrorMessage(save.error)}</AlertDescription>
-          </Alert>
-        ) : null}
-
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              if (!isDirty) onOpenChange(false);
-              else reset(toPatientFormValues(patient));
-            }}
-          >
-            {isDirty ? 'Reset' : 'Cancel'}
-          </Button>
-          <Button type="submit" disabled={save.isPending}>
-            {save.isPending ? <Spinner data-icon="inline-start" /> : null}
-            {isEdit ? 'Save changes' : 'Add patient'}
-          </Button>
-        </div>
-      </form>
+        </form>
+      </FormProvider>
     </FormDialog>
   );
 }

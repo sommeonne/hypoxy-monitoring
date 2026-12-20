@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { makePatient } from '@/test/fixtures';
-import { patientSchema, toPatientFormValues, type PatientFormValues } from './patient-schema';
+import {
+  PATIENT_FORM_STEPS,
+  REGISTRATION_STEPS,
+  baselineSchema,
+  firstStepWith,
+  patientSchema,
+  registrationSchema,
+  toBaselineValues,
+  toPatientFormValues,
+  toRegistrationValues,
+  type PatientFormValues,
+} from './patient-schema';
 
 const valid: PatientFormValues = toPatientFormValues(makePatient());
 
@@ -74,6 +85,59 @@ describe('patientSchema', () => {
   it('checks the range of optional baselines', () => {
     expect(issuesFor({ baselineTidalVolume: '50' })).toEqual({
       baselineTidalVolume: 'The baseline tidal volume must be at least 100',
+    });
+  });
+});
+
+describe('wizard steps', () => {
+  it('put every form field in exactly one step', () => {
+    const patientFields = PATIENT_FORM_STEPS.flatMap((step) => step.fields).sort();
+    expect(patientFields).toEqual(Object.keys(toPatientFormValues()).sort());
+    const registrationFields = REGISTRATION_STEPS.flatMap((step) => step.fields).sort();
+    expect(registrationFields).toEqual(Object.keys(toRegistrationValues()).sort());
+  });
+
+  it('find the first step with a problem', () => {
+    expect(firstStepWith(PATIENT_FORM_STEPS, ['height', 'email'])).toBe(1);
+    expect(firstStepWith(PATIENT_FORM_STEPS, ['nothing'])).toBe(-1);
+  });
+});
+
+describe('registrationSchema', () => {
+  it('needs a doctor and keeps the same limits as the doctor form', () => {
+    const values = {
+      ...toRegistrationValues({ email: 'mariia@example.com', firstName: 'Mariia', lastName: 'K' }),
+      dateOfBirth: '1995-03-02',
+      gender: 'Female',
+      height: '170',
+      weight: '60',
+      phone: '+380501234567',
+      address: 'Kyiv',
+    };
+    const missingDoctor = registrationSchema.safeParse(values);
+    expect(missingDoctor.error?.issues.map((issue) => issue.message)).toEqual(['Choose a doctor']);
+    const tooLong = registrationSchema.safeParse({
+      ...values,
+      doctorId: 'doctor-1',
+      firstName: 'x'.repeat(61),
+    });
+    expect(tooLong.error?.issues.map((issue) => issue.message)).toEqual([
+      'Use at most 60 characters',
+    ]);
+  });
+});
+
+describe('baselineSchema', () => {
+  it('needs all three resting vitals', () => {
+    const partial = toBaselineValues(makePatient({ baselineTidalVolume: null }));
+    expect(partial.baselineTidalVolume).toBe('');
+    expect(baselineSchema.safeParse(partial).error?.issues.map((issue) => issue.message)).toEqual([
+      'Enter the tidal volume',
+    ]);
+    expect(baselineSchema.parse({ ...partial, baselineTidalVolume: '500' })).toEqual({
+      baselineHeartRate: 64,
+      baselineRespiratoryRate: 14,
+      baselineTidalVolume: 500,
     });
   });
 });

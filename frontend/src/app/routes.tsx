@@ -1,6 +1,6 @@
 import { UserRole } from '@hypoxy/contracts';
 import type { ComponentType } from 'react';
-import type { RouteObject } from 'react-router';
+import { Outlet, type RouteObject } from 'react-router';
 import { AppShell } from '@/components/layout/app-shell';
 import { AppLoading } from '@/components/common/app-loading';
 import { RootLayout } from './root-layout';
@@ -31,6 +31,23 @@ export const routes: RouteObject[] = [
             <LoginPage />
           </RedirectIfSignedIn>
         ),
+      },
+      {
+        path: '/register',
+        element: (
+          <RedirectIfSignedIn>
+            <Outlet />
+          </RedirectIfSignedIn>
+        ),
+        children: [
+          {
+            index: true,
+            ...page(
+              () => import('@/features/auth/register-page'),
+              (m) => m.RegisterPage,
+            ),
+          },
+        ],
       },
       { path: '/auth/callback', element: <AuthCallbackPage /> },
       {

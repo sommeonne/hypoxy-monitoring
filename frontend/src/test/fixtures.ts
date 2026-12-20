@@ -110,3 +110,8 @@ export function requestUrl(input: RequestInfo | URL): string {
   if (input instanceof URL) return input.href;
   return input.url;
 }
+
+/** The JSON body of a fetch call, or undefined when it sent none. */
+export function requestBody(init?: RequestInit): unknown {
+  return typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
+}

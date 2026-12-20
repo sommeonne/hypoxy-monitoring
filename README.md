@@ -23,8 +23,8 @@ or Excel report. Patients have their own cabinet with their sessions, results an
 | Role          | What they can do                                                                                                                                                                                                                                                                             |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Administrator | Manage doctors and administrators, see and delete any patient, and manage specializations and patient groups.                                                                                                                                                                                                                          |
-| Doctor        | Manage their own patients, run **one live session at a time**, see live vitals and critical alerts, write notes, end the session, download PDF/Excel reports, and email the report to the patient.                                                                                           |
-| Patient       | Sign in to the patient cabinet: see their live session (read only), past sessions with charts, alerts, conclusions and the doctor's notes, download their PDF and Excel reports, and see their doctor's contact details. A patient account is created automatically from the email the doctor enters. |
+| Doctor        | Add and edit their own patients in a four-step form, record baseline vitals (a session needs them), run **one live session at a time**, see live vitals and critical alerts, write notes, end the session, download PDF/Excel reports, and email the report to the patient.                                                                                           |
+| Patient       | Sign in to the patient cabinet: see their live session (read only), past sessions with charts, alerts, conclusions and the doctor's notes, download their PDF and Excel reports, and see their doctor's contact details. A patient either registers by themselves and chooses a doctor, or gets an account from the email the doctor enters. |
 
 ## Quick start
 
@@ -113,6 +113,10 @@ and the patient.
 - Patient names and contact details are encrypted at rest with AES-256-GCM. Older AES-CBC values
   are still readable.
 - Google sign-in returns a one-time code, never the JWT, in the redirect URL.
+- Patients register with their Google account, so the email is verified: the Google callback
+  hands the registration form a short-lived ticket for that email. A demo server without
+  Google lets anyone register with any email. Without Google and without demo mode,
+  registration is closed.
 - nginx rate-limits the sign-in routes.
 
 ## Development

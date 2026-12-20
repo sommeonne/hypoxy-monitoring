@@ -3,6 +3,8 @@ import type { PatientFilters, StaffRole } from '@hypoxy/contracts';
 /** Every React Query key in one place, so invalidation never misses a spelling. */
 export const queryKeys = {
   authConfig: ['auth', 'config'] as const,
+  registrationDoctors: ['auth', 'registration', 'doctors'] as const,
+  registrationTicket: (ticket: string) => ['auth', 'registration', 'ticket', ticket] as const,
   me: ['users', 'me'] as const,
   staff: (role?: StaffRole) => ['users', 'staff', role ?? 'all'] as const,
   staffAll: ['users', 'staff'] as const,

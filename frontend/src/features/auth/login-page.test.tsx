@@ -1,4 +1,4 @@
-import { DEMO_ACCOUNTS, UserRole, type AuthConfigDto } from '@hypoxy/contracts';
+import { DEMO_ACCOUNTS, RegistrationMode, UserRole, type AuthConfigDto } from '@hypoxy/contracts';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -12,6 +12,7 @@ const config: AuthConfigDto = {
   googleEnabled: true,
   demoEnabled: true,
   demoAccounts: [...DEMO_ACCOUNTS],
+  registration: RegistrationMode.Google,
 };
 
 afterEach(() => {
@@ -86,13 +87,28 @@ describe('LoginPage', () => {
   it('says sign-in is unavailable when neither Google nor the demo is on', async () => {
     vi.stubGlobal(
       'fetch',
-      vi
-        .fn<typeof fetch>()
-        .mockResolvedValue(jsonResponse({ ...config, googleEnabled: false, demoAccounts: [] })),
+      vi.fn<typeof fetch>().mockResolvedValue(
+        jsonResponse({
+          ...config,
+          googleEnabled: false,
+          demoAccounts: [],
+          registration: RegistrationMode.Closed,
+        }),
+      ),
     );
     renderRoutes(routes, { initialPath: '/login' });
     await waitFor(() => {
       expect(screen.getByText(/Google sign-in is not set up/i)).toBeInTheDocument();
     });
+    expect(screen.queryByRole('link', { name: 'Create an account' })).not.toBeInTheDocument();
+  });
+
+  it('links new patients to the registration when it is open', async () => {
+    stubApi(makeToken());
+    renderRoutes(routes, { initialPath: '/login' });
+    expect(await screen.findByRole('link', { name: 'Create an account' })).toHaveAttribute(
+      'href',
+      '/register',
+    );
   });
 });

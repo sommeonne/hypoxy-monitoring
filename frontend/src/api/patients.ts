@@ -1,4 +1,5 @@
 import type {
+  BaselineVitals,
   CreateGroupInput,
   GroupDto,
   PatientDto,
@@ -16,6 +17,8 @@ export const patientsApi = {
   get: (id: string) => api.get<PatientDto>(`/patients/${id}`),
   create: (input: PatientInput) => api.post<PatientDto>('/patients', input),
   update: (id: string, input: PatientInput) => api.put<PatientDto>(`/patients/${id}`, input),
+  setBaseline: (id: string, input: BaselineVitals) =>
+    api.put<PatientDto>(`/patients/${id}/baseline`, input),
   remove: (id: string) => api.delete(`/patients/${id}`),
 };
 

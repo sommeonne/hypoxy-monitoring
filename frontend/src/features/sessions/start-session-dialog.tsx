@@ -1,16 +1,21 @@
+import { Alert02Icon } from '@hugeicons/core-free-icons';
+import { HugeiconsIcon } from '@hugeicons/react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { O2_SETTING_RANGE, fullName, type PatientDto } from '@hypoxy/contracts';
+import { O2_SETTING_RANGE, fullName, hasBaselineVitals, type PatientDto } from '@hypoxy/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { useNavigate } from 'react-router';
 import { sessionsApi } from '@/api/sessions';
 import { FormDialog } from '@/components/common/form-dialog';
-import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { DialogClose } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { StepIndicator } from '@/components/ui/step-indicator';
+import { BaselineForm } from '@/features/patients/baseline-form';
 import { ApiError, getErrorMessage } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
 import { cn } from '@/lib/utils';
@@ -57,6 +62,8 @@ function Chip({
   );
 }
 
+const STEPS = ['Baseline vitals', 'Session settings'] as const;
+
 export function StartSessionDialog({
   patient,
   open,
@@ -66,17 +73,80 @@ export function StartSessionDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
+  return (
+    <FormDialog
+      open={open}
+      onOpenChange={onOpenChange}
+      isDirty={false}
+      title="Start a session"
+      description={`${fullName(patient)} · card ${patient.cardNumber}. Readings from the device go to this session until it ends.`}
+    >
+      {/* The dialog mounts its content on every open, so each start begins fresh. */}
+      <StartSessionContent
+        patient={patient}
+        onDone={() => {
+          onOpenChange(false);
+        }}
+      />
+    </FormDialog>
+  );
+}
+
+/**
+ * A session compares the reaction to hypoxia with the patient's resting vitals. When they
+ * are missing, the dialog asks for them first, then shows the session settings.
+ */
+function StartSessionContent({ patient, onDone }: { patient: PatientDto; onDone: () => void }) {
+  const [askBaseline] = useState(() => !hasBaselineVitals(patient));
+  const [step, setStep] = useState<0 | 1>(askBaseline ? 0 : 1);
+
+  return (
+    <div className="space-y-5">
+      {askBaseline ? (
+        <StepIndicator
+          steps={STEPS}
+          current={step}
+          completed={step === 1 ? new Set([0]) : new Set()}
+          onStepClick={(index) => {
+            if (index === 0) setStep(0);
+          }}
+        />
+      ) : null}
+      {step === 0 ? (
+        <>
+          <Alert variant="warning">
+            <HugeiconsIcon icon={Alert02Icon} strokeWidth={2} />
+            <AlertTitle>Baseline vitals are missing</AlertTitle>
+            <AlertDescription>
+              A session judges the reaction to hypoxia against the patient’s resting values. Measure
+              them at rest and enter them before you start.
+            </AlertDescription>
+          </Alert>
+          <BaselineForm
+            patient={patient}
+            submitLabel="Save and continue"
+            cancelButton={<DialogClose>Cancel</DialogClose>}
+            onSaved={() => {
+              toast.success('Baseline vitals saved');
+              setStep(1);
+            }}
+          />
+        </>
+      ) : (
+        <SessionSettingsForm patient={patient} onDone={onDone} />
+      )}
+    </div>
+  );
+}
+
+function SessionSettingsForm({ patient, onDone }: { patient: PatientDto; onDone: () => void }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const form = useForm<StartSessionValues, unknown, StartSessionOutput>({
     resolver: zodResolver(startSessionSchema),
     defaultValues: DEFAULTS,
   });
-  const { control, handleSubmit, reset, formState } = form;
-
-  useEffect(() => {
-    if (open) reset(DEFAULTS);
-  }, [open, reset]);
+  const { control, handleSubmit, formState } = form;
 
   const start = useMutation({
     mutationFn: (values: StartSessionOutput) =>
@@ -90,7 +160,7 @@ export function StartSessionDialog({
       void queryClient.invalidateQueries({ queryKey: queryKeys.activeSessions });
       void queryClient.invalidateQueries({ queryKey: queryKeys.patientSessions(patient.id) });
       toast.success('Session started');
-      onOpenChange(false);
+      onDone();
       void navigate(`/sessions/${session.id}`);
     },
   });
@@ -98,116 +168,97 @@ export function StartSessionDialog({
   const conflict = start.error instanceof ApiError && start.error.status === 409;
 
   return (
-    <FormDialog
-      open={open}
-      onOpenChange={(next) => {
-        if (!next) start.reset();
-        onOpenChange(next);
+    <form
+      noValidate
+      className="space-y-5"
+      onSubmit={(event) => {
+        void handleSubmit((values) => {
+          start.mutate(values);
+        })(event);
       }}
-      isDirty={false}
-      title="Start a session"
-      description={`${fullName(patient)} · card ${patient.cardNumber}. Readings from the device go to this session until it ends.`}
     >
-      <form
-        noValidate
-        className="space-y-5"
-        onSubmit={(event) => {
-          void handleSubmit((values) => {
-            start.mutate(values);
-          })(event);
-        }}
-      >
-        <Controller
-          control={control}
-          name="o2Percentage"
-          render={({ field, fieldState }) => (
-            <div className="space-y-2">
-              <Input
-                label="Inhaled O₂ concentration"
-                inputMode="decimal"
-                rightSlot={<span className="text-muted-foreground text-xs">%</span>}
-                supportingText={`From ${String(O2_SETTING_RANGE.min)} to ${String(O2_SETTING_RANGE.max)} %. Lower means deeper hypoxia.`}
-                error={fieldState.error?.message}
-                {...field}
-              />
-              <div className="flex flex-wrap gap-2" role="group" aria-label="O₂ presets">
-                {O2_PRESETS.map((value) => (
-                  <Chip
-                    key={value}
-                    active={field.value === String(value)}
-                    onClick={() => {
-                      field.onChange(String(value));
-                    }}
-                  >
-                    {value} %
-                  </Chip>
-                ))}
-              </div>
+      <Controller
+        control={control}
+        name="o2Percentage"
+        render={({ field, fieldState }) => (
+          <div className="space-y-2">
+            <Input
+              label="Inhaled O₂ concentration"
+              inputMode="decimal"
+              rightSlot={<span className="text-muted-foreground text-xs">%</span>}
+              supportingText={`From ${String(O2_SETTING_RANGE.min)} to ${String(O2_SETTING_RANGE.max)} %. Lower means deeper hypoxia.`}
+              error={fieldState.error?.message}
+              {...field}
+            />
+            <div className="flex flex-wrap gap-2" role="group" aria-label="O₂ presets">
+              {O2_PRESETS.map((value) => (
+                <Chip
+                  key={value}
+                  active={field.value === String(value)}
+                  onClick={() => {
+                    field.onChange(String(value));
+                  }}
+                >
+                  {value} %
+                </Chip>
+              ))}
             </div>
-          )}
-        />
+          </div>
+        )}
+      />
 
-        <Controller
-          control={control}
-          name="plannedMinutes"
-          render={({ field, fieldState }) => (
-            <div className="space-y-2">
-              <Input
-                label="Planned length"
-                inputMode="numeric"
-                placeholder="No limit"
-                rightSlot={<span className="text-muted-foreground text-xs">min</span>}
-                supportingText="The session ends by itself after this time. Leave empty to end it by hand."
-                error={fieldState.error?.message}
-                {...field}
-              />
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Length presets">
-                {DURATION_PRESETS.map((preset) => (
-                  <Chip
-                    key={preset.minutes}
-                    active={
-                      preset.minutes === 0
-                        ? field.value === '' || field.value === '0'
-                        : field.value === String(preset.minutes)
-                    }
-                    onClick={() => {
-                      field.onChange(preset.minutes === 0 ? '' : String(preset.minutes));
-                    }}
-                  >
-                    {preset.label}
-                  </Chip>
-                ))}
-              </div>
+      <Controller
+        control={control}
+        name="plannedMinutes"
+        render={({ field, fieldState }) => (
+          <div className="space-y-2">
+            <Input
+              label="Planned length"
+              inputMode="numeric"
+              placeholder="No limit"
+              rightSlot={<span className="text-muted-foreground text-xs">min</span>}
+              supportingText="The session ends by itself after this time. Leave empty to end it by hand."
+              error={fieldState.error?.message}
+              {...field}
+            />
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Length presets">
+              {DURATION_PRESETS.map((preset) => (
+                <Chip
+                  key={preset.minutes}
+                  active={
+                    preset.minutes === 0
+                      ? field.value === '' || field.value === '0'
+                      : field.value === String(preset.minutes)
+                  }
+                  onClick={() => {
+                    field.onChange(preset.minutes === 0 ? '' : String(preset.minutes));
+                  }}
+                >
+                  {preset.label}
+                </Chip>
+              ))}
             </div>
-          )}
-        />
+          </div>
+        )}
+      />
 
-        {start.isError ? (
-          <Alert variant="destructive">
-            <AlertDescription>
-              {conflict
-                ? 'You already run a live session. End it before you start a new one.'
-                : getErrorMessage(start.error)}
-            </AlertDescription>
-          </Alert>
-        ) : null}
+      {start.isError ? (
+        <Alert variant="destructive">
+          <AlertDescription>
+            {conflict
+              ? 'You already run a live session. End it before you start a new one.'
+              : getErrorMessage(start.error)}
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
-        <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              onOpenChange(false);
-            }}
-          >
-            Cancel
-          </Button>
-          <Button type="submit" disabled={start.isPending || formState.isSubmitting}>
-            {start.isPending ? <Spinner data-icon="inline-start" /> : null}
-            Start session
-          </Button>
-        </div>
-      </form>
-    </FormDialog>
+      <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+        <DialogClose>Cancel</DialogClose>
+        <Button type="submit" disabled={start.isPending || formState.isSubmitting}>
+          {start.isPending ? <Spinner data-icon="inline-start" /> : null}
+          Start session
+        </Button>
+      </div>
+    </form>
   );
 }

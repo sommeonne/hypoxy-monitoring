@@ -1,6 +1,6 @@
 import { Add01Icon, UserAdd01Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { ageOn, fullName, type PatientDto } from '@hypoxy/contracts';
+import { ageOn, fullName, hasBaselineVitals, type PatientDto } from '@hypoxy/contracts';
 import { useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { EmptyState, ErrorState, ListSkeleton } from '@/components/common/states';
@@ -53,7 +53,16 @@ export function PatientsPage() {
     );
 
   const columns: ColumnDef<PatientDto>[] = [
-    { id: 'name', header: 'Patient', cell: (p) => <PersonCell person={p} secondary={p.email} /> },
+    {
+      id: 'name',
+      header: 'Patient',
+      cell: (p) => (
+        <div className="flex items-center gap-2">
+          <PersonCell person={p} secondary={p.email} />
+          <NoBaselineBadge patient={p} />
+        </div>
+      ),
+    },
     {
       id: 'card',
       header: 'Card',
@@ -166,7 +175,10 @@ export function PatientsPage() {
               <Card size="sm" className="hover:ring-primary/50 gap-2 px-3 transition">
                 <div className="flex items-center justify-between gap-2">
                   <PersonCell person={p} secondary={`Card ${p.cardNumber}`} />
-                  {groupLabel(p)}
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    <NoBaselineBadge patient={p} />
+                    {groupLabel(p)}
+                  </div>
                 </div>
                 <div className="text-muted-foreground flex gap-3 text-[11px]">
                   <span>{ageOn(p.dateOfBirth)} years</span>
@@ -181,5 +193,14 @@ export function PatientsPage() {
 
       <PatientFormDialog open={formOpen} onOpenChange={setFormOpen} />
     </Page>
+  );
+}
+
+/** New patients who registered by themselves have no resting vitals yet. */
+function NoBaselineBadge({ patient }: { patient: PatientDto }) {
+  return hasBaselineVitals(patient) ? null : (
+    <Badge variant="warning" title="Add the baseline vitals before the first session">
+      No baseline
+    </Badge>
   );
 }
