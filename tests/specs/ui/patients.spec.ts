@@ -45,19 +45,21 @@ test.describe('patients of the doctor', () => {
     await expect(patientsPage.row(fullName(patient))).toBeVisible();
   });
 
-  // DESIGN-02: the search drops the letters of a query and looks for the digits that are
-  // left in the phone numbers. A card-like text therefore finds a patient by a part of
-  // their phone number. Observed; the page promises only "name, card, email or phone".
-  test('a query with letters and digits also matches the digits in a phone number', async ({
+  // The phone is matched by its digits, and only for a query without letters.
+  // Was DESIGN-02: a card-like text also found patients by a part of their phone number.
+  test('a query with letters does not match the digits of a phone number', async ({
     patientsPage,
   }) => {
+    const phoneDigits = demo.patient.record.phone.slice(-7);
     await patientsPage.open();
-    await expect(patientsPage.row(fullName(demo.otherPatient))).toBeVisible();
+    await expect(patientsPage.row(demo.patient.name)).toBeVisible();
 
-    await patientsPage.searchFor(`ZZ-${demo.patient.record.phone.slice(-7)}`);
-
+    await patientsPage.searchFor(phoneDigits);
     await expect(patientsPage.row(demo.patient.name)).toBeVisible();
     await expect(patientsPage.row(fullName(demo.otherPatient))).toHaveCount(0);
+
+    await patientsPage.searchFor(`ZZ-${phoneDigits}`);
+    await expect(patientsPage.row(demo.patient.name)).toHaveCount(0);
   });
 
   test('a patient that does not exist shows an error, not a card', async ({

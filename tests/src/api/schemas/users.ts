@@ -9,8 +9,7 @@ import { isoDateTime, uuid } from './common';
 import { contract } from './contract';
 
 export const specializationSchema = contract<SpecializationDto>()(
-  // No minimum length: the contract promises a string, and BUG-01 stores an empty one.
-  z.strictObject({ id: uuid, name: z.string(), createdAt: isoDateTime }),
+  z.strictObject({ id: uuid, name: z.string().min(1), createdAt: isoDateTime }),
 );
 export const specializationsSchema = z.array(specializationSchema);
 

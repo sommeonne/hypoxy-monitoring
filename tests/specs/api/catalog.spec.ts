@@ -47,19 +47,14 @@ test.describe('specializations', () => {
   });
 
   // The page refuses an empty name with "Enter a name" and the API declares the name
-  // as not empty.
-  // BUG-01: a name of spaces only is accepted (201) and stored as an empty name.
-  test.fail(
-    'a specialization name of spaces only is refused',
-    { tag: '@known-bug', annotation: { type: 'issue', description: 'BUG-01' } },
-    async ({ adminApi, cleanup }) => {
-      const result = await adminApi.specializations.create({ name: '   ' });
-      cleanup.specialization(result); // the server accepts the request today
+  // as not empty. Was BUG-01: the name was trimmed only after the check.
+  test('a specialization name of spaces only is refused', async ({ adminApi, cleanup }) => {
+    const result = await adminApi.specializations.create({ name: '   ' });
+    cleanup.specialization(result); // deletes it if the server ever accepts the request
 
-      expect(result.status).toBe(400);
-      expect(specializationSchema.safeParse(result.json).success).toBe(false);
-    },
-  );
+    expect(result.status).toBe(400);
+    expect(specializationSchema.safeParse(result.json).success).toBe(false);
+  });
 
   test('a doctor reads the specializations and cannot add one', async ({
     adminApi,

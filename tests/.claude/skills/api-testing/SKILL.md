@@ -120,12 +120,12 @@ Identity headers a client sends are removed by the gateway: they change nothing.
 | `POST /auth/exchange` `{ code }` | public | 200 `{ accessToken }` | An unknown code → 401. A valid code needs Google sign-in *(code)* |
 | `GET /users/me` | A D P | 200 `UserDto` | |
 | `GET /users?role=` | A | 200 `UserDto[]` | Doctors and administrators only; `role=patient` → 400 |
-| `POST /users` | A | 201 `UserDto` | A taken email → 409 `The email <email> already belongs to another staff member` (or `a patient` *(code)*). Names up to 60 characters (DESIGN-01) |
+| `POST /users` | A | 201 `UserDto` | A taken email → 409 `The email <email> already belongs to another staff member` (or `a patient` *(code)*). Names up to 60 characters; the staff form has the same limit |
 | `PATCH /users/{id}` | A | 200 `UserDto` | Only the fields sent change |
 | `DELETE /users/{id}` | A | 204 | Own account → 400 `You cannot delete your own account`. A doctor with patients → 409 *(code)*. A patient account → 404 |
 | `GET /users/{id}/profile` | D P | 200 `DoctorProfileDto` | A patient gets only their own doctor; another doctor → 404 |
 | `GET /specializations` | A D | 200 `SpecializationDto[]` | Sorted by name *(code)* |
-| `POST /specializations` `{ name }` | A | 201 | The same name in another letter case or with spaces around → 409 `Specialization "<name>" already exists`. Spaces only → 201 with an empty name (BUG-01) |
+| `POST /specializations` `{ name }` | A | 201 | The same name in another letter case or with spaces around → 409 `Specialization "<name>" already exists`. Spaces only → 400 (was BUG-01, fixed) |
 | `DELETE /specializations/{id}` | A | 204 | Doctors keep their accounts; their `specialization` becomes `null` |
 | `GET /groups` | A D | 200 `GroupDto[]` | Sorted by number *(code)* |
 | `POST /groups` `{ number }` | A | 201 | A whole number from 1 to 999, else 400. A used number → 409 `Group <n> already exists` |
