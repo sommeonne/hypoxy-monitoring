@@ -137,6 +137,41 @@ npm run dev:frontend              # Vite on http://localhost:5173 with hot reloa
 | `npm test`          | Jest for the services, Vitest for the frontend.  |
 | `npm run build`     | Builds every package.                            |
 | `npm run simulate`  | Runs the device simulator.                       |
+| `npm run e2e`       | Playwright end-to-end tests (needs the stack).   |
+
+### Testing
+
+| Level       | Where                                   | Run                                   |
+| ----------- | --------------------------------------- | ------------------------------------- |
+| Unit        | Next to the code (`*.spec.ts`, `*.test.tsx`) | `npm test`                       |
+| End-to-end  | [`tests/`](tests) (Playwright, UI and API)   | `npm run e2e` against a running stack |
+
+The end-to-end tests sign in as the demo accounts, so the stack must run with `DEMO_MODE=true`
+(the default). Each test creates its own data through the API and deletes it; the demo data is
+never changed.
+
+```bash
+docker compose up --build -d
+npx playwright install chromium      # once
+npm run e2e                          # everything; e2e:ui and e2e:api run one project
+npm run e2e -- specs/ui/staff.spec.ts --project=ui
+E2E_BASE_URL=http://localhost:5173 npm run e2e:ui     # another address
+```
+
+- UI tests use page objects and locate elements only by role, label or test id. API tests use
+  clients typed with `@hypoxy/contracts` and check every response against a Zod schema that is
+  tied to the contract type. ESLint enforces the layers.
+- The API suite covers the security model above: missing and forged tokens, the `service` role,
+  identity headers sent by a client, `/internal` routes, and role and ownership rules.
+- [`tests/KNOWN_ISSUES.md`](tests/KNOWN_ISSUES.md) lists the bugs the tests found. A test for
+  an open bug keeps the correct assertion and is marked as expected to fail.
+- [`tests/CLAUDE.md`](tests/CLAUDE.md) describes the agent set-up for Claude Code: skills with
+  the verified facts about the application, a reviewer agent, lint and type-check hooks, and a
+  [pipeline](tests/pipeline/README.md) that turns a text test case into a verified test.
+
+GitHub Actions runs `npm run check` and the end-to-end tests on every pull request
+([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). A pre-commit hook (Husky and
+lint-staged) formats and lints the staged files.
 
 The database schema follows the entities (`DB_SYNCHRONIZE=true`), which suits a demo. After
 pulling schema changes, reset the volume with `docker compose down -v`.
