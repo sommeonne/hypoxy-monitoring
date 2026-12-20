@@ -18,7 +18,6 @@ export default tseslint.config(
       'tests/playwright-report/**',
       'tests/test-results/**',
       'tests/blob-report/**',
-      'tests/pipeline/runs/**',
     ],
   },
   js.configs.recommended,
@@ -171,10 +170,6 @@ export default tseslint.config(
         },
       ],
     },
-  },
-  {
-    files: ['tests/pipeline/**/*.ts'],
-    rules: { 'no-console': 'off' },
   },
   {
     files: ['scripts/**/*.ts'],

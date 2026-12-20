@@ -126,7 +126,7 @@ removes it. The browser tab title is `<Page title> · Hypoxy Monitor`.
 | Path | Role | Page (h1) | Page object |
 |---|---|---|---|
 | `/login` | signed out | no heading; title `Sign in · Hypoxy Monitor` | `LoginPage` |
-| `/register` | signed out | patient self-registration *(code)*. **Do not test yet** | |
+| `/register` | signed out | patient self-registration *(code)*. Not verified yet | |
 | `/` | any | goes to the home page of the role | `AppShell.open()` |
 | `/admin/staff` | admin (home) | `Staff` | `StaffPage` |
 | `/admin/patients` | admin | `Patients` | `AdminPatientsPage` |

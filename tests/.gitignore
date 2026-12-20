@@ -9,7 +9,4 @@ blob-report/
 # Playwright MCP browser profile and snapshots
 .playwright-mcp/
 
-# output of pipeline runs
-pipeline/runs/
-
 .claude/settings.local.json

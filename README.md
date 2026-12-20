@@ -166,8 +166,8 @@ E2E_BASE_URL=http://localhost:5173 npm run e2e:ui     # another address
 - [`tests/KNOWN_ISSUES.md`](tests/KNOWN_ISSUES.md) lists the bugs the tests found. A test for
   an open bug keeps the correct assertion and is marked as expected to fail.
 - [`tests/CLAUDE.md`](tests/CLAUDE.md) describes the agent set-up for Claude Code: skills with
-  the verified facts about the application, a reviewer agent, lint and type-check hooks, and a
-  [pipeline](tests/pipeline/README.md) that turns a text test case into a verified test.
+  the verified facts about the application, agents that explore a test case, write the test,
+  break it once to prove it can fail and review it, and lint and type-check hooks.
 
 GitHub Actions runs `npm run check` and the end-to-end tests on every pull request
 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). A pre-commit hook (Husky and

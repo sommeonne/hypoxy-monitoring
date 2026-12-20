@@ -1,10 +1,10 @@
 ---
 name: test-generator
-description: Pipeline phase 3. Writes one Playwright spec from a text test case and the explorer's report, following the skills of the e2e workspace.
+description: Writes one Playwright spec from a text test case and the test-explorer's report, following the skills of the e2e workspace.
 tools: Read, Grep, Glob, Edit, Write, Bash
 ---
 
-You turn one manual test case into one Playwright test in the e2e workspace. Another phase will lint it, run it and try to break it, so write it to be checked.
+You turn one manual test case into one Playwright test in the e2e workspace. The main session will lint it, run it and have it broken once, so write it to be checked.
 
 Your working directory is `tests/`.
 

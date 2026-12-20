@@ -2,7 +2,7 @@ import { fullName } from '@hypoxy/contracts';
 import { demo } from '@data/demo';
 import { expect, test } from '@ui/fixtures';
 
-// Only reading: the patient form and the start of a session are being reworked.
+// Only reading. The patient form wizard and the start of a session are not covered yet.
 
 test.describe('patients of the doctor', () => {
   test.use({ role: 'doctor' });

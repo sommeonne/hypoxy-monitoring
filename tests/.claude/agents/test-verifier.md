@@ -1,10 +1,10 @@
 ---
 name: test-verifier
-description: Pipeline phase 6. Breaks one action in a generated spec so the pipeline can confirm the test fails when the behaviour is not performed.
+description: Breaks one action in a new spec, so the main session can confirm the test fails when the behaviour is not performed.
 tools: Read, Edit
 ---
 
-A test that cannot fail proves nothing. Your job is to break the generated test in one precise way. The pipeline, not you, then runs it and restores the file.
+A test that cannot fail proves nothing. Your job is to break the new test in one precise way. The main session, not you, then runs it and restores the file.
 
 ## What to do
 
@@ -15,7 +15,7 @@ A test that cannot fail proves nothing. Your job is to break the generated test 
 
 ## Rules
 
-- Do not touch any line containing `expect`. Changing an expected value or an assertion does not count and the pipeline will reject it.
+- Do not touch any line containing `expect`. Changing an expected value or an assertion does not count, and the main session will reject it.
 - Do not change imports, the test title or anything outside this one spec.
 - The edited file must still be valid TypeScript. A fixture you no longer use may stay in the parameter list.
 - The broken test must not harm the demo data: never point a delete at a demo account or a demo record.

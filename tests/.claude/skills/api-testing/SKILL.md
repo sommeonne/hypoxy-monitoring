@@ -131,7 +131,7 @@ Identity headers a client sends are removed by the gateway: they change nothing.
 | `POST /groups` `{ number }` | A | 201 | A whole number from 1 to 999, else 400. A used number → 409 `Group <n> already exists` |
 | `DELETE /groups/{id}` | A | 204 | |
 | `GET /patients?cardNumber=&groupId=` | A D | 200 `PatientDto[]` | A doctor gets own patients, an administrator all. `cardNumber` matches a part *(code; run with a whole number)* |
-| `POST /patients` | D | 201 `PatientDto` | Also creates the patient's sign-in account. **Being reworked: use `createPatient` only for set-up** |
+| `POST /patients` | D | 201 `PatientDto` | Also creates the patient's sign-in account. Use `createPatient` for set-up |
 | `GET /patients/me` | P | 200 `PatientDto` | |
 | `GET /patients/{id}` | A D P | 200 `PatientDto` | Not own → 404 `Patient not found` |
 | `DELETE /patients/{id}` | A D | 204 | Also removes the sign-in account. A live session → 409 *(code)* |
@@ -140,7 +140,7 @@ Identity headers a client sends are removed by the gateway: they change nothing.
 | `GET /sessions/{id}` | D P | 200 `SessionDto` | Not own → 404. An administrator → 403 |
 | `GET /sessions/active` | D | 200 `SessionDto[]` | The doctor's live sessions; `[]` when there is none |
 
-Not verified, and not to be tested yet: `/auth/registration/*` (patient self-registration),
+Not verified yet: `/auth/registration/*` (patient self-registration), `PUT /patients/{id}/baseline`,
 `POST /sessions`, `PUT /sessions/{id}/end`,
 `PATCH /sessions/{id}/notes`, `/device`, `/analysis`, `/alerts`, `/reports`.
 

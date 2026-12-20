@@ -1,8 +1,7 @@
 import type { ApiResult, Http } from '@api/http';
 
 /**
- * Sessions (`/api/sessions`), read only. Starting and ending a session is not covered yet:
- * the start rules are being reworked.
+ * Sessions (`/api/sessions`), read only. Starting and ending a session is not covered yet.
  */
 export class SessionsClient {
   constructor(private readonly http: Http) {}

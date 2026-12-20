@@ -1,8 +1,8 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
- * Doctor: their own patients. Only reading is covered: the "Add patient" form is being
- * reworked into a wizard.
+ * Doctor: their own patients. Only reading is covered: the "Add patient" wizard is not
+ * covered yet.
  */
 export class PatientsPage {
   static readonly path = '/patients';

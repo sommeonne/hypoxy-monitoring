@@ -17,8 +17,6 @@ Run them in `tests/`. From the repository root, add `-w @hypoxy/e2e`, or use `np
 - `npx playwright test specs/ui/staff.spec.ts --project=ui` — one file. Add `-g "title"` for one test.
 - `npm run typecheck`, `npx eslint . --max-warnings=0`, `npx prettier --check .`.
 - `bash .claude/hooks/hooks.test.sh` — tests for the hooks themselves.
-- `npm run pipeline -- pipeline/cases/<name>.md` — a text case in, a verified test out (see
-  `pipeline/README.md`). It starts paid headless sessions: use `--dry-run` to check a case.
 
 ## Skills (load before you touch the code)
 
@@ -49,8 +47,8 @@ file holds only what applies to both.
   what you verify to the skill's reference.
 - **App code:** do not edit `../frontend`, `../services` or `../packages` to make a test
   possible. If an element needs a test id, say so in your report.
-- **Not covered on purpose:** the patient create/edit form, patient self-registration and the
-  rules for starting a session are being reworked. Do not write tests for them yet.
+- **Not covered yet:** the patient form wizard, patient self-registration and the rule that a
+  session needs the baseline vitals. Verify their facts before you add them to a skill.
 - **Lint and types run automatically:** ESLint after each edit of a file here, `tsc` when you
   finish. Fix what they report. An `eslint-disable` comment needs a reason on the same line.
 
@@ -90,6 +88,22 @@ For every test with a non-trivial assertion: break the action or the preconditio
 the step, act on another record, send as another role), confirm the test fails on the intended
 assertion, restore it, and put the failure line in your report. Changing the expected value
 does not count. If a test cannot be made to fail, it proves nothing: remove it or say why.
+
+## Automating a test case
+
+You, the main session, run the steps and keep the files. The agents load only when Claude Code
+starts in `tests/`.
+
+1. **Explore:** give the case to `test-explorer`. It walks the steps in the running app,
+   read-only, and ends with `EXECUTABLE`, `MISMATCH` or `BLOCKED`. Stop on anything but
+   `EXECUTABLE` and report what differs.
+2. **Write:** give the case, the explorer's report and the spec path to `test-generator`.
+3. **Check:** run lint, the type check and the new spec. On a failure, give the reason back to
+   `test-generator`. Do not change the expectation yourself.
+4. **Break:** keep a copy of the spec, then let `test-verifier` break one action. Run the spec:
+   it must fail on the intended assertion. Put the copy back and run the spec again: it must
+   pass.
+5. **Review:** run `test-reviewer` on the changed files and fix the Blocking findings.
 
 ## Definition of done
 

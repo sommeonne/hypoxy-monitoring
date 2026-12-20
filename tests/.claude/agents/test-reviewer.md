@@ -31,7 +31,7 @@ Go through every test and ask each question. Report only what you can point to o
 7. **Reads like a test case.** Does the title state the expected behaviour? Can you follow the steps without opening the page objects? Flag titles such as "test login" or "works", and specs with logic (loops over assertions, try/catch) that hides what is checked.
 8. **Layering and patterns.** A spec that reaches the page or the API around the page objects and clients in a form lint missed (a helper function that builds locators, `page.evaluate` used to query elements). Assertions inside page objects (other than `expectLoaded()`), assertions or throws inside API clients, a hand-written interface that duplicates a contract type, a schema without `contract<Dto>()`, a `BasePage`, a component extracted for a part used once.
 9. **Expected values have a source.** Flag magic numbers and strings with no origin in `src/data/`, in a record a fixture returned, or in values read earlier in the same test.
-10. **Scope.** Flag any test of the patient create or edit form, patient self-registration or the start of a session, and any sign-in call (`POST /api/auth/demo`) inside a fixture.
+10. **Sign-in.** Flag any sign-in call (`POST /api/auth/demo`) inside a fixture: tests take their token from the `setup` project.
 
 ## What not to report
 

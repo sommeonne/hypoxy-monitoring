@@ -16,6 +16,5 @@
       "@hypoxy/contracts": ["../packages/contracts/src/index.ts"]
     }
   },
-  "include": ["playwright.config.ts", "src", "specs", "pipeline"],
-  "exclude": ["pipeline/runs"]
+  "include": ["playwright.config.ts", "src", "specs"]
 }
