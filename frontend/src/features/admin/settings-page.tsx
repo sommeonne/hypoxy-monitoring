@@ -3,6 +3,7 @@ import { HugeiconsIcon } from '@hugeicons/react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode, type SyntheticEvent } from 'react';
 import toast from 'react-hot-toast';
+import { Navigate, useNavigate, useParams } from 'react-router';
 import { groupsApi } from '@/api/patients';
 import { specializationsApi } from '@/api/users';
 import { ConfirmDialog } from '@/components/common/confirm-dialog';
@@ -12,6 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { getErrorMessage } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
 import { useGroupsQuery } from '@/features/patients/queries';
@@ -159,76 +161,116 @@ function CatalogCard({
   );
 }
 
+/** One sub-tab per list. The active one is in the URL: /admin/settings/<section>. */
+const SETTINGS_SECTIONS = ['specializations', 'groups'] as const;
+type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
+
+const isSettingsSection = (value: string | undefined): value is SettingsSection =>
+  SETTINGS_SECTIONS.some((section) => section === value);
+
+const settingsPath = (section: SettingsSection): string => `/admin/settings/${section}`;
+
+/** The item count after the tab name, once the list has loaded. */
+function TabCount({ count }: { count: number | undefined }) {
+  return count === undefined ? null : <span className="tabular-nums">{count}</span>;
+}
+
 export function SettingsPage() {
   const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const { section: param } = useParams();
   const specializations = useSpecializationsQuery();
   const groups = useGroupsQuery();
 
+  // /admin/settings opens the first list; an unknown section goes there too.
+  if (param !== undefined && !isSettingsSection(param)) {
+    return <Navigate to={settingsPath(SETTINGS_SECTIONS[0])} replace />;
+  }
+  const section: SettingsSection = param ?? SETTINGS_SECTIONS[0];
+
   return (
     <Page>
-      <PageHeader title="Settings" description="Lists the rest of the app uses." />
-      <div className="grid items-start gap-5 lg:grid-cols-2">
-        <CatalogCard
-          title="Specializations"
-          description="Shown on doctor profiles and in the patient cabinet."
-          inputLabel="Specialization"
-          items={specializations.data?.map((item) => ({ id: item.id, label: item.name }))}
-          loading={specializations.isPending}
-          error={specializations.error}
-          onRetry={() => void specializations.refetch()}
-          validate={(value) => {
-            if (!value) return 'Enter a name';
-            if (value.length > 80) return 'Use at most 80 characters';
-            const exists = specializations.data?.some(
-              (item) => item.name.toLowerCase() === value.toLowerCase(),
-            );
-            return exists ? 'This specialization already exists' : null;
-          }}
-          onAdd={async (name) => {
-            await specializationsApi.create({ name });
-            await queryClient.invalidateQueries({ queryKey: queryKeys.specializations });
-          }}
-          onRemove={async (item) => {
-            await specializationsApi.remove(item.id);
-            await queryClient.invalidateQueries({ queryKey: queryKeys.specializations });
-            await queryClient.invalidateQueries({ queryKey: queryKeys.staffAll });
-          }}
-          removeWarning="Doctors with this specialization keep their accounts and lose the label."
-          emptyText="No specializations yet."
-        />
-        <CatalogCard
-          title="Patient groups"
-          description="Doctors put patients in numbered groups for training plans."
-          inputLabel="Group"
-          inputMode="numeric"
-          items={groups.data?.map((group) => ({
-            id: group.id,
-            label: `Group ${String(group.number)}`,
-          }))}
-          loading={groups.isPending}
-          error={groups.error}
-          onRetry={() => void groups.refetch()}
-          validate={(value) => {
-            const number = Number(value);
-            if (!value || !Number.isInteger(number) || number < 1 || number > 999)
-              return 'Enter a whole number from 1 to 999';
-            return groups.data?.some((group) => group.number === number)
-              ? 'This group already exists'
-              : null;
-          }}
-          onAdd={async (value) => {
-            await groupsApi.create({ number: Number(value) });
-            await queryClient.invalidateQueries({ queryKey: queryKeys.groups });
-          }}
-          onRemove={async (item) => {
-            await groupsApi.remove(item.id);
-            await queryClient.invalidateQueries({ queryKey: queryKeys.groups });
-            await queryClient.invalidateQueries({ queryKey: queryKeys.patientsAll });
-          }}
-          removeWarning="Patients in this group stay, without a group."
-          emptyText="No groups yet."
-        />
-      </div>
+      <PageHeader title="Settings" description="Lists that doctors and patients pick from." />
+      <Tabs
+        value={section}
+        onValueChange={(next: SettingsSection) => {
+          void navigate(settingsPath(next), { replace: true });
+        }}
+        className="gap-4"
+      >
+        <TabsList aria-label="Settings lists">
+          <TabsTrigger value="specializations">
+            Specializations <TabCount count={specializations.data?.length} />
+          </TabsTrigger>
+          <TabsTrigger value="groups">
+            Patient groups <TabCount count={groups.data?.length} />
+          </TabsTrigger>
+        </TabsList>
+        <TabsContent value="specializations" className="max-w-2xl">
+          <CatalogCard
+            title="Specializations"
+            description="Shown on doctor profiles and in the patient cabinet."
+            inputLabel="Specialization"
+            items={specializations.data?.map((item) => ({ id: item.id, label: item.name }))}
+            loading={specializations.isPending}
+            error={specializations.error}
+            onRetry={() => void specializations.refetch()}
+            validate={(value) => {
+              if (!value) return 'Enter a name';
+              if (value.length > 80) return 'Use at most 80 characters';
+              const exists = specializations.data?.some(
+                (item) => item.name.toLowerCase() === value.toLowerCase(),
+              );
+              return exists ? 'This specialization already exists' : null;
+            }}
+            onAdd={async (name) => {
+              await specializationsApi.create({ name });
+              await queryClient.invalidateQueries({ queryKey: queryKeys.specializations });
+            }}
+            onRemove={async (item) => {
+              await specializationsApi.remove(item.id);
+              await queryClient.invalidateQueries({ queryKey: queryKeys.specializations });
+              await queryClient.invalidateQueries({ queryKey: queryKeys.staffAll });
+            }}
+            removeWarning="Doctors with this specialization keep their accounts and lose the label."
+            emptyText="No specializations yet."
+          />
+        </TabsContent>
+        <TabsContent value="groups" className="max-w-2xl">
+          <CatalogCard
+            title="Patient groups"
+            description="Doctors put patients in numbered groups for training plans."
+            inputLabel="Group"
+            inputMode="numeric"
+            items={groups.data?.map((group) => ({
+              id: group.id,
+              label: `Group ${String(group.number)}`,
+            }))}
+            loading={groups.isPending}
+            error={groups.error}
+            onRetry={() => void groups.refetch()}
+            validate={(value) => {
+              const number = Number(value);
+              if (!value || !Number.isInteger(number) || number < 1 || number > 999)
+                return 'Enter a whole number from 1 to 999';
+              return groups.data?.some((group) => group.number === number)
+                ? 'This group already exists'
+                : null;
+            }}
+            onAdd={async (value) => {
+              await groupsApi.create({ number: Number(value) });
+              await queryClient.invalidateQueries({ queryKey: queryKeys.groups });
+            }}
+            onRemove={async (item) => {
+              await groupsApi.remove(item.id);
+              await queryClient.invalidateQueries({ queryKey: queryKeys.groups });
+              await queryClient.invalidateQueries({ queryKey: queryKeys.patientsAll });
+            }}
+            removeWarning="Patients in this group stay, without a group."
+            emptyText="No groups yet."
+          />
+        </TabsContent>
+      </Tabs>
     </Page>
   );
 }

@@ -61,7 +61,7 @@ export const routes: RouteObject[] = [
                     ),
                   },
                   {
-                    path: 'settings',
+                    path: 'settings/:section?',
                     ...page(
                       () => import('@/features/admin/settings-page'),
                       (m) => m.SettingsPage,
