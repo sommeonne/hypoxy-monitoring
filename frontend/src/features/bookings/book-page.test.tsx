@@ -1,4 +1,4 @@
-import type { DaySlotsDto } from '@hypoxy/contracts';
+import type { BookingDto, DaySlotsDto } from '@hypoxy/contracts';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -34,10 +34,12 @@ function stub(
   slots: () => DaySlotsDto[],
   create: () => unknown = () => makeBooking(),
   priceCents: () => number = () => 4000,
+  bookings: () => BookingDto[] = () => [],
 ) {
   return stubFetch((method, path) => {
     if (path === '/bookings/settings') return makeBookingSettings({ priceCents: priceCents() });
     if (path === '/bookings/slots') return slots();
+    if (method === 'GET' && path === '/bookings') return bookings();
     if (method === 'POST' && path === '/bookings') return create();
     return undefined;
   });
@@ -123,6 +125,20 @@ describe('BookPage', () => {
       expect(summary).toHaveTextContent('€60.00');
     });
     expect(summary).toHaveTextContent('Tue 29 Dec, 10:00');
+  });
+
+  it('shows the open booking in place of the times, because a patient has one at a time', async () => {
+    const startsAt = new Date(Date.now() + 86_400_000).toISOString();
+    const endsAt = new Date(Date.now() + 90_000_000).toISOString();
+    stub(
+      () => days,
+      undefined,
+      undefined,
+      () => [makeBooking({ startsAt, endsAt })],
+    );
+    renderRoutes(routes, { initialPath: '/me/bookings/new' });
+    expect(await screen.findByText('You already have a booking')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Book this time' })).not.toBeInTheDocument();
   });
 
   it('says when the doctor has no free times', async () => {

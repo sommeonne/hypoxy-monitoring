@@ -33,6 +33,8 @@ pays and gets neither a booking nor a refund, or if the public demo stops workin
   - One slot length and one price for the clinic, set by the administrator.
   - The doctor sets hours per weekday and can block single days. A day with bookings cannot be
     blocked until they are cancelled.
+  - One open booking per patient and doctor (decided 2026-12-22). The patient can book again when
+    the session has ended, or the booking is cancelled or missed.
   - Bookings open 14 days ahead. One clinic time zone, Europe/Kyiv. Currency EUR.
   - A session starts only from a paid booking, from 15 minutes before the slot until its end.
     The baseline vitals are still required.

@@ -1,4 +1,8 @@
-import { ArrowLeft01Icon, CalendarAdd01Icon } from '@hugeicons/core-free-icons';
+import {
+  ArrowLeft01Icon,
+  CalendarAdd01Icon,
+  CalendarCheckIn01Icon,
+} from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import type { BookingSettingsDto, DaySlotsDto, SlotDto } from '@hypoxy/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -11,13 +15,16 @@ import { Page, PageHeader } from '@/components/common/page';
 import { EmptyState, ErrorState, ListSkeleton } from '@/components/common/states';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { ButtonLink } from '@/components/ui/button-link';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Spinner } from '@/components/ui/spinner';
+import { useNow } from '@/hooks/use-now';
 import { getErrorMessage } from '@/lib/api-client';
 import { formatClinicDateTime, formatClinicTime, formatDay, formatPrice } from '@/lib/clinic-time';
 import { queryKeys } from '@/lib/query-keys';
 import { cn } from '@/lib/utils';
-import { useBookingSettingsQuery, useSlotsQuery } from './queries';
+import { splitBookings } from './booking-rules';
+import { useBookingSettingsQuery, useBookingsQuery, useSlotsQuery } from './queries';
 
 const freeCount = (day: DaySlotsDto): number => day.slots.filter((slot) => slot.available).length;
 
@@ -30,18 +37,33 @@ function dayHint(day: DaySlotsDto): string {
 export function BookPage() {
   const slots = useSlotsQuery();
   const settings = useBookingSettingsQuery();
+  const bookings = useBookingsQuery();
+  const now = useNow(true, 30_000);
 
   const content = () => {
-    if (slots.isPending || settings.isPending) return <ListSkeleton rows={4} />;
-    if (slots.isError || settings.isError) {
+    if (slots.isPending || settings.isPending || bookings.isPending)
+      return <ListSkeleton rows={4} />;
+    if (slots.isError || settings.isError || bookings.isError) {
       return (
         <ErrorState
-          error={slots.error ?? settings.error}
+          error={slots.error ?? settings.error ?? bookings.error}
           title="Could not load the free times"
           onRetry={() => {
             void slots.refetch();
             void settings.refetch();
+            void bookings.refetch();
           }}
+        />
+      );
+    }
+    const [open] = splitBookings(bookings.data, now).upcoming;
+    if (open) {
+      return (
+        <EmptyState
+          icon={CalendarCheckIn01Icon}
+          title="You already have a booking"
+          description={`${formatClinicDateTime(open.startsAt, settings.data.timeZone)}. You can book again after this visit, or when you cancel it.`}
+          action={<ButtonLink to="/me/bookings">My bookings</ButtonLink>}
         />
       );
     }
@@ -87,14 +109,16 @@ function SlotPicker({ days, settings }: { days: DaySlotsDto[]; settings: Booking
       }),
     onSuccess: async () => {
       toast.success('Session booked');
+      // Leave first: with the new booking in the list, this page shows "You already have a booking".
+      await navigate('/me/bookings');
       await queryClient.invalidateQueries({ queryKey: queryKeys.bookings });
-      void navigate('/me/bookings');
     },
     // Another patient can take the time, or the price can change: show what is true now.
     onError: () =>
       Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.bookingSlots }),
         queryClient.invalidateQueries({ queryKey: queryKeys.bookingSettings }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.bookings }),
       ]),
   });
 

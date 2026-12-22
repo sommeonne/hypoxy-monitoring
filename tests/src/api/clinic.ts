@@ -1,5 +1,6 @@
 import type { APIRequestContext } from '@playwright/test';
 import {
+  BookingStatus,
   WEEKDAYS,
   type BookingDto,
   type PatientDto,
@@ -12,6 +13,7 @@ import type { ApiResult } from '@api/http';
 import {
   bookingSchema,
   bookingSettingsSchema,
+  bookingsSchema,
   daySlotsSchema,
   scheduleSchema,
 } from '@api/schemas/bookings';
@@ -36,7 +38,10 @@ export interface Clinic {
   doctor: Member<UserDto>;
   patient: Member<PatientDto>;
   otherPatient: Member<PatientDto>;
-  /** A free time of the doctor with its price, ready to book. Every call gives another one. */
+  /**
+   * A free time of the doctor with its price, ready to book. Every call gives another one and
+   * cancels the open bookings of both patients, because a patient has one at a time.
+   */
   freeSlot: () => Promise<CreateBookingInput>;
   /** Books a free time for `patient`. */
   book: () => Promise<BookingDto>;
@@ -79,7 +84,16 @@ export async function withClinic(
     const otherPatient = await addPatient();
 
     const handedOut = new Set<string>();
+    const cancelOpen = async ({ api }: Member<PatientDto>): Promise<void> => {
+      const mine = parsed(bookingsSchema, 'GET /bookings', await api.bookings.list());
+      for (const { id, status } of mine) {
+        if (status !== BookingStatus.Confirmed) continue;
+        parsed(bookingSchema, 'PUT /bookings/{id}/cancel', await api.bookings.cancel(id));
+      }
+    };
     const freeSlot = async (): Promise<CreateBookingInput> => {
+      await cancelOpen(patient);
+      await cancelOpen(otherPatient);
       const days = parsed(
         daySlotsSchema,
         'GET /bookings/slots',

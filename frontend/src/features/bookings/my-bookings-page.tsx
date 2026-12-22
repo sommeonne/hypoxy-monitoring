@@ -17,6 +17,7 @@ export function MyBookingsPage() {
   const now = useNow(true, 30_000);
   const [cancelling, setCancelling] = useState<BookingDto | null>(null);
 
+  const hasOpen = bookings.data && splitBookings(bookings.data, now).upcoming.length > 0;
   const bookLink = (
     <ButtonLink to="/me/bookings/new">
       <HugeiconsIcon icon={CalendarAdd01Icon} strokeWidth={2} data-icon="inline-start" />
@@ -90,7 +91,8 @@ export function MyBookingsPage() {
         description={
           settings.data ? `Times are in the clinic’s time zone, ${settings.data.timeZone}.` : null
         }
-        actions={bookLink}
+        // A patient has one open booking at a time.
+        actions={hasOpen === false ? bookLink : null}
       />
       {content()}
     </Page>

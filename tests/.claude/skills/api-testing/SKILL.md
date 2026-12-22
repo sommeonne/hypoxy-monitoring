@@ -68,7 +68,8 @@ export interface ApiResult { status: number; text: string; json: unknown }
   `createGroup()`: create valid data and delete it after the test. Use them whenever the test
   is not about the create call itself.
 - `clinic`: a doctor with working hours and two patients, each with an `api` and a `token`. One
-  per worker, for tests that book or start a session. `clinic.freeSlot()` gives a free time to book and
+  per worker, for tests that book or start a session. `clinic.freeSlot()` gives a free time to book
+  (it cancels the open bookings of both patients: a patient has one at a time) and
   `clinic.book()` a booking. It signs in three times, so a file that uses it sets
   `test.describe.configure({ mode: 'default' })` and runs in one worker. End a session you start.
 - `cleanup.staff(result)`, `.patient`, `.specialization`, `.group`: register the record of a
@@ -147,7 +148,7 @@ Identity headers a client sends are removed by the gateway: they change nothing.
 | `PUT /sessions/{id}/end` | D | 200 `SessionDto` | |
 | `GET /bookings` | A D P | 200 `BookingDto[]` | Own bookings; an administrator gets all |
 | `GET /bookings/slots` | P | 200 `DaySlotsDto[]` | The free times of the patient's doctor, for 14 days |
-| `POST /bookings` `{ startsAt, endsAt, priceCents }` | P | 201 `BookingDto` | Another end or price than now → 409 `The price or the length has changed. Check the new details and book again.` Taken → 409 `This time is already taken. Choose another one.` Not a slot → 422 `The doctor has no slot at this time` |
+| `POST /bookings` `{ startsAt, endsAt, priceCents }` | P | 201 `BookingDto` | Another end or price than now → 409 `The price or the length has changed. Check the new details and book again.` Taken → 409 `This time is already taken. Choose another one.` An open booking or a live session of this patient → 409. Not a slot → 422 `The doctor has no slot at this time` |
 | `PUT /bookings/{id}/cancel` | A D P | 200 `BookingDto` | Not own → 404. Already closed → 409 |
 | `GET /bookings/settings` | A D P | 200 `BookingSettingsDto` | |
 | `PUT /bookings/settings` | A | 200 | Shared by the stack: do not change it in a test |

@@ -14,6 +14,8 @@ import { demo } from '@data/demo';
 // One worker for the whole file, so the clinic is created (and signs in) once.
 test.describe.configure({ mode: 'default' });
 
+const ONE_AT_A_TIME =
+  'You already have a booking. You can book again after that visit, or when you cancel it.';
 const FORBIDDEN = 'Your role cannot use this route';
 
 test.describe('booking a time', () => {
@@ -59,6 +61,23 @@ test.describe('booking a time', () => {
 
     expect(result.status).toBe(422);
     expect(errorMessage(result.json)).toBe('The doctor has no slot at this time');
+  });
+
+  test('a patient has one open booking at a time, also when two requests come at once', async ({
+    clinic,
+  }) => {
+    const first = await clinic.freeSlot();
+    const second = await clinic.freeSlot();
+    const book = clinic.patient.api.bookings;
+
+    const results = await Promise.all([book.create(first), book.create(second)]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
+    const refused = results.find((result) => result.status === 409);
+    expect(errorMessage(refused?.json)).toBe(ONE_AT_A_TIME);
+    const kept = bookingSchema.parse(results.find((result) => result.status === 201)?.json);
+    expect((await book.cancel(kept.id)).status).toBe(200);
+    expect((await book.create(second)).status).toBe(201);
   });
 
   test('a price that is not the current one is refused, and nothing is booked', async ({
@@ -114,8 +133,17 @@ test.describe('a session starts from a booking', () => {
       sessionId: session.id,
     });
 
+    // The next booking has to wait until the session has ended.
+    const next = await clinic.freeSlot();
+    const early = await clinic.patient.api.bookings.create(next);
+    expect(early.status).toBe(409);
+    expect(errorMessage(early.json)).toBe(
+      'Your session is still running. You can book the next one when it has ended.',
+    );
+
     const ended = await clinic.doctor.api.sessions.end(session.id);
     expect(ended.status).toBe(200);
+    expect((await clinic.patient.api.bookings.create(next)).status).toBe(201);
     const again = await start();
     expect(again.status).toBe(409);
     expect(errorMessage(again.json)).toBe('A session already started from this booking');

@@ -98,7 +98,8 @@ and the patient.
 session-service owns the working hours, the bookings and the sessions, so the booking is marked
 as used in the same transaction that starts the session. A PostgreSQL exclusion constraint makes
 two overlapping bookings of one doctor impossible, also when two patients press the button at the
-same moment. A doctor can start a session from 15 minutes before the booked time until its end.
+same moment. A patient has one open booking with a doctor: they can book again when the visit is
+completed, cancelled or missed. A doctor can start a session from 15 minutes before the booked time until its end.
 
 The price is shown, but nothing is charged: online payment is the next step. The plan is in
 [`docs/design`](docs/design/2026-12-22-booking-and-payments.md).

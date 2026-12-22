@@ -19,12 +19,14 @@ import {
   BookingStatus,
   CancelledBy,
   Role,
+  SessionStatus,
   type CountDto,
   type CreateBookingInput,
   type DaySlotsDto,
   type PatientDto,
 } from '@hypoxy/contracts';
 import { ServiceClient, serviceUrl, type AuthUser } from '@hypoxy/nest-common';
+import { Session } from '../sessions/session.entity';
 import { Booking } from './booking.entity';
 import { lockDoctorCalendar } from './doctor-lock';
 import { ScheduleService } from './schedule.service';
@@ -32,6 +34,10 @@ import { daySlots } from './slots';
 
 const TAKEN = 'This time is already taken. Choose another one.';
 const CHANGED = 'The price or the length has changed. Check the new details and book again.';
+const ONE_AT_A_TIME =
+  'You already have a booking. You can book again after that visit, or when you cancel it.';
+const SESSION_RUNNING =
+  'Your session is still running. You can book the next one when it has ended.';
 const EXCLUSION_VIOLATION = '23P01';
 
 const CANCELLER = {
@@ -72,6 +78,7 @@ export class BookingsService {
     try {
       return await this.repo.manager.transaction(async (manager) => {
         await lockDoctorCalendar(manager, doctorId);
+        await this.assertNoOpenVisit(manager, patientId, doctorId);
         const repo = manager.getRepository(Booking);
         const { priceCents } = await this.scheduleService.settings(manager);
         const slot = (await this.slotsOf(doctorId, manager))
@@ -105,6 +112,31 @@ export class BookingsService {
       if (isExclusionViolation(error)) throw new ConflictException(TAKEN);
       throw error;
     }
+  }
+
+  /**
+   * A patient has one open visit with a doctor: the next booking waits until the last one is
+   * completed, cancelled or missed. The doctor's calendar lock makes this safe for two requests
+   * at once. Bookings are read first: a start moves the visit from a booking to a session.
+   */
+  private async assertNoOpenVisit(
+    manager: EntityManager,
+    patientId: string,
+    doctorId: string,
+  ): Promise<void> {
+    const hasBooking = await manager.getRepository(Booking).exists({
+      where: {
+        patientId,
+        doctorId,
+        status: In([BookingStatus.Held, BookingStatus.Confirmed]),
+        endsAt: MoreThan(new Date()),
+      },
+    });
+    if (hasBooking) throw new ConflictException(ONE_AT_A_TIME);
+    const hasSession = await manager
+      .getRepository(Session)
+      .exists({ where: { patientId, doctorId, status: SessionStatus.Active } });
+    if (hasSession) throw new ConflictException(SESSION_RUNNING);
   }
 
   list(user: AuthUser): Promise<Booking[]> {

@@ -222,6 +222,8 @@ removes it. The browser tab title is `<Page title> · Hypoxy Monitor`.
   `Day off`); `group` `Times on <day>` with one `button` per time (a taken one is disabled and
   is named `<time>, taken`); `region` `Your booking`; `button` `Book this time`. A refusal shows
   in an `alert`.
+- With an open booking `/me/bookings/new` shows `You already have a booking` in place of the times,
+  and `/me/bookings` has no link `Book a session`.
 - `/me/bookings`: tables `Upcoming` and `Past`. `button` `Cancel <time>` → dialog `Cancel this
   booking?` with the buttons `Keep it` and `Cancel booking` → toast `Booking cancelled`.
 - `/schedule`: table `Upcoming bookings` with `Start session` → `dialog` `Start a session`; one

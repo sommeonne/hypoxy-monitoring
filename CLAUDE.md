@@ -64,6 +64,8 @@ the typed service client and `/internal` routes, or through Redis.
 ## Bookings
 
 - A session starts only from a confirmed booking, and a booking starts one session.
+- A patient has one open booking with a doctor. The next one waits until the session has ended,
+  or the booking is cancelled or missed.
 - The database refuses overlapping bookings (an exclusion constraint). Do not replace it with a
   check in the code.
 - Inside a transaction pass its `manager` on. A second connection there empties the pool under load.

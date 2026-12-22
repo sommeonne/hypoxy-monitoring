@@ -44,11 +44,16 @@ describe('BookingsService', () => {
     find: jest.fn(),
     findOne: jest.fn(),
     count: jest.fn(),
+    exists: jest.fn(),
     save: jest.fn(),
     create: jest.fn((data: Partial<Booking>) => Object.assign(new Booking(), data)),
     manager: { transaction: jest.fn(), getRepository: jest.fn() },
   };
-  const manager = { query: jest.fn(), getRepository: () => repo };
+  const sessions = { exists: jest.fn() };
+  const manager = {
+    query: jest.fn(),
+    getRepository: (entity: { name: string }) => (entity.name === 'Session' ? sessions : repo),
+  };
   const client = { get: jest.fn() };
   const schedule = { settings: jest.fn(), schedule: jest.fn() };
   let service: BookingsService;
@@ -57,6 +62,8 @@ describe('BookingsService', () => {
     jest.useFakeTimers({ now: NOW });
     jest.clearAllMocks();
     repo.find.mockResolvedValue([]);
+    repo.exists.mockResolvedValue(false);
+    sessions.exists.mockResolvedValue(false);
     repo.save.mockImplementation((entity: Booking) =>
       Promise.resolve(Object.assign(makeBooking(), entity)),
     );
@@ -110,6 +117,37 @@ describe('BookingsService', () => {
       await expect(service.create(patient, { ...OFFER, startsAt })).rejects.toThrow(
         UnprocessableEntityException,
       );
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('refuses a second booking while the patient has an open one with this doctor', async () => {
+      repo.exists.mockResolvedValue(true);
+      const booking = service.create(patient, OFFER);
+      await expect(booking).rejects.toThrow(ConflictException);
+      await expect(booking).rejects.toThrow('You already have a booking');
+      expect(repo.save).not.toHaveBeenCalled();
+      const [{ where }] = repo.exists.mock.calls[0] as [
+        {
+          where: {
+            patientId: string;
+            doctorId: string;
+            status: { value: string[] };
+            endsAt: { type: string; value: Date };
+          };
+        },
+      ];
+      expect(where).toMatchObject({ patientId: 'patient-1', doctorId: 'doctor-1' });
+      expect(where.status.value).toEqual(['held', 'confirmed']);
+      // A missed booking has ended: it does not keep the patient from booking again.
+      expect(where.endsAt).toMatchObject({ type: 'moreThan', value: NOW });
+    });
+
+    it('refuses a booking while the session of the last one is live', async () => {
+      sessions.exists.mockResolvedValue(true);
+      await expect(service.create(patient, OFFER)).rejects.toThrow('Your session is still running');
+      expect(sessions.exists).toHaveBeenCalledWith({
+        where: { patientId: 'patient-1', doctorId: 'doctor-1', status: 'active' },
+      });
       expect(repo.save).not.toHaveBeenCalled();
     });
 
