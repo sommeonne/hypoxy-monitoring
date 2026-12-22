@@ -41,7 +41,8 @@ file holds only what applies to both.
 - **Demo data is read only:** never change or delete the seeded accounts, patients, sessions,
   group 1, group 2 or the `Sports medicine` specialization. Other people use the same stack.
 - **Sign-in:** tests take their access token from the `setup` project. Do not call
-  `POST /api/auth/demo` in a fixture: nginx allows 30 sign-in requests a minute.
+  `POST /api/auth/demo` in a fixture: nginx allows 30 sign-in requests a minute. The one
+  exception is the `clinic` fixture (a doctor with two patients per worker), for booking tests.
 - **Facts:** never invent a label, a message, a route, a status or a field. Look it up in the
   skill's reference, in `../frontend/src` or `../services/*/src`, or in the running app. Add
   what you verify to the skill's reference.

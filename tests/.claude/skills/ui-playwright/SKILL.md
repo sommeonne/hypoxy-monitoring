@@ -68,6 +68,8 @@ UI tests set data up through the API: the UI fixtures extend `src/api/fixtures.t
   `'patient'`) starts a file or a `describe` signed in as that demo account: the fixture puts
   the token in the browser's storage before the first page loads. Only `sign-in.spec.ts`
   signs in through the buttons.
+- **Another account:** `await signInWith(clinic.patient.token)` before the first page opens, with
+  the default `role` (signed out). `clinic` is described in the `api-testing` skill.
 - **Data:** create it with a fixture before `open()`. For a record the test makes in the UI,
   register the cleanup first: `cleanup.specializationNamed(name)`, `cleanup.staffWithEmail(email)`;
   `freeGroupNumber()` registers its group itself.
@@ -110,7 +112,7 @@ test('a staff member is removed after the administrator confirms', async ({ staf
 
 ## Application reference
 
-Verified on 2026-12-20 with the Playwright test runner against the Docker Compose stack
+Verified on 2026-12-20 (bookings on 2026-12-22) with the Playwright test runner against the Docker Compose stack
 (Desktop Chrome, 1280×720). Source of the texts: `../frontend/src`. An entry marked *(code)*
 is read from the source and was not run: verify it before a test relies on it.
 
@@ -131,10 +133,15 @@ removes it. The browser tab title is `<Page title> · Hypoxy Monitor`.
 | `/admin/staff` | admin (home) | `Staff` | `StaffPage` |
 | `/admin/patients` | admin | `Patients` | `AdminPatientsPage` |
 | `/admin/settings`, `/admin/settings/specializations`, `/admin/settings/groups` | admin | `Settings` | `SettingsPage` |
+| `/admin/settings/booking` | admin | `Settings` | not covered yet |
+| `/admin/bookings` | admin | `Bookings` | not covered yet |
 | `/patients` | doctor (home) | `Patients` | `PatientsPage` |
 | `/patients/{id}` | doctor | the patient's full name | `PatientDetailPage` |
+| `/schedule` | doctor | `Schedule` | `SchedulePage` |
 | `/sessions/{id}` | doctor | not covered yet | |
 | `/me` | patient (home) | `Good morning\|afternoon\|evening, <first name>` | `CabinetPage` |
+| `/me/bookings` | patient | `My bookings` | `MyBookingsPage` |
+| `/me/bookings/new` | patient | `Book a session` | `BookPage` |
 | `/me/sessions` | patient | `My sessions` | `CabinetPage` |
 | `/me/profile` | patient | `Profile and doctor` | `CabinetPage` |
 | `/me/sessions/{id}` | patient | not covered yet | |
@@ -152,8 +159,9 @@ removes it. The browser tab title is `<Page title> · Hypoxy Monitor`.
 **App shell (every page after sign-in)**
 
 - Sidebar links (`link`, exact name → `href`): admin `Staff` → `/admin/staff`, `Patients` →
-  `/admin/patients`, `Settings` → `/admin/settings`; doctor `Patients` → `/patients`;
-  patient `Overview` → `/me`, `My sessions` → `/me/sessions`, `Profile and doctor` → `/me/profile`.
+  `/admin/patients`, `Bookings` → `/admin/bookings`, `Settings` → `/admin/settings`; doctor
+  `Patients` → `/patients`, `Schedule` → `/schedule`; patient `Overview` → `/me`,
+  `My bookings` → `/me/bookings`, `My sessions` → `/me/sessions`, `Profile and doctor` → `/me/profile`.
 - `button` `Account menu` opens a `menu` with the name, the email and the role label
   (`Administrator`, `Doctor`, `Patient`) and the `menuitem` `Sign out` (a patient also has
   `My profile` *(code)*).
@@ -177,7 +185,7 @@ removes it. The browser tab title is `<Page title> · Hypoxy Monitor`.
 
 **Settings (`/admin/settings/...`)**
 
-- Tabs (`tab`): `Specializations <n>`, `Patient groups <n>`. Each has a `tabpanel` with the
+- Tabs (`tab`): `Specializations <n>`, `Patient groups <n>`, `Booking`. Each has a `tabpanel` with the
   same name. Only the chosen panel is in the page.
 - Specializations panel: field `New specialization`, `button` `Add specialization`, one
   `listitem` per item with a `button` `Delete <name>`.
@@ -206,7 +214,19 @@ removes it. The browser tab title is `<Page title> · Hypoxy Monitor`.
 - A patient that does not exist (or, *(code)*, belongs to another doctor): an `alert` with
   `Could not load the patient` and `Patient not found`.
 - **Do not test yet:** the buttons `Add patient`, `Edit`, `Add baseline vitals` and
-  `Start session` and their dialogs.
+  `Start session` on this page, and their dialogs.
+
+**Bookings** (times are in the clinic's time zone, `Tue 29 Dec, 10:00`: use `src/data/clinic-time.ts`)
+
+- `/me/bookings/new`: `group` `Days` with one `button` per day (`<day> <n> free`, `Full` or
+  `Day off`); `group` `Times on <day>` with one `button` per time (a taken one is disabled and
+  is named `<time>, taken`); `region` `Your booking`; `button` `Book this time`. A refusal shows
+  in an `alert`.
+- `/me/bookings`: tables `Upcoming` and `Past`. `button` `Cancel <time>` → dialog `Cancel this
+  booking?` with the buttons `Keep it` and `Cancel booking` → toast `Booking cancelled`.
+- `/schedule`: table `Upcoming bookings` with `Start session` → `dialog` `Start a session`; one
+  `checkbox` per weekday with the fields `<weekday> from` and `<weekday> to`; `button` `Save
+  hours` → toast `Working hours saved`; field `Day to block` and `button` `Block day` *(code)*.
 
 **Patient cabinet (`/me...`)**
 

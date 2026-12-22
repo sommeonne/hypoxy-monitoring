@@ -26,11 +26,9 @@ None open.
 
 ## Gaps in what the tests can check
 
-### GAP-01: "a doctor sees only their own patients" has no end-to-end test
+None open.
 
-- Demo mode has one doctor. A doctor that a test creates cannot sign in (sign-in is Google or
-  the fixed demo accounts), so no test can hold a patient of another doctor.
-- What is covered: a patient cannot read another patient's record, sessions or doctor
-  (`specs/api/roles.spec.ts`), and the service unit tests cover the doctor rule.
-- **Needed in the application:** a second demo doctor with one patient, or a sign-in for any
-  account that works only in demo mode.
+- **GAP-01** (closed 2026-12-22): "a doctor sees only their own patients" had no end-to-end
+  test, because only the demo accounts could sign in. In demo mode any account can now sign in
+  by its email. Test: `specs/api/bookings.spec.ts`, "a doctor does not see the patients of
+  another doctor".

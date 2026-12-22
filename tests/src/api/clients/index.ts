@@ -1,9 +1,11 @@
 import type { APIRequestContext } from '@playwright/test';
 import { Http, type Identity } from '@api/http';
 import { AuthClient } from './AuthClient';
+import { BookingsClient } from './BookingsClient';
 import { GatewayClient } from './GatewayClient';
 import { GroupsClient } from './GroupsClient';
 import { PatientsClient } from './PatientsClient';
+import { ScheduleClient } from './ScheduleClient';
 import { SessionsClient } from './SessionsClient';
 import { SpecializationsClient } from './SpecializationsClient';
 import { UsersClient } from './UsersClient';
@@ -15,6 +17,8 @@ export interface Api {
   specializations: SpecializationsClient;
   groups: GroupsClient;
   patients: PatientsClient;
+  bookings: BookingsClient;
+  schedule: ScheduleClient;
   sessions: SessionsClient;
   gateway: GatewayClient;
 }
@@ -27,6 +31,8 @@ export function createApi(request: APIRequestContext, identity: Identity = {}): 
     specializations: new SpecializationsClient(http),
     groups: new GroupsClient(http),
     patients: new PatientsClient(http),
+    bookings: new BookingsClient(http),
+    schedule: new ScheduleClient(http),
     sessions: new SessionsClient(http),
     gateway: new GatewayClient(http),
   };

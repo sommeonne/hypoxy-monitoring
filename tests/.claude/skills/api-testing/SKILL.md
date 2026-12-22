@@ -67,6 +67,10 @@ export interface ApiResult { status: number; text: string; json: unknown }
 - `createStaff(overrides?)`, `createPatient(overrides?)`, `createSpecialization(name?)`,
   `createGroup()`: create valid data and delete it after the test. Use them whenever the test
   is not about the create call itself.
+- `clinic`: a doctor with working hours and two patients, each with an `api` and a `token`. One
+  per worker, for tests that book or start a session. `clinic.freeSlot()` gives a free time and
+  `clinic.book()` a booking. It signs in three times, so a file that uses it sets
+  `test.describe.configure({ mode: 'default' })` and runs in one worker. End a session you start.
 - `cleanup.staff(result)`, `.patient`, `.specialization`, `.group`: register the record of a
   create call the spec makes itself, because the test is about that call. They do nothing when
   the result holds no id, so call them on a request that is expected to be refused too.
@@ -92,7 +96,7 @@ test('an email that a staff member already has is refused', async ({ adminApi, c
 
 ## Gateway reference
 
-Verified on 2026-12-20 with live calls against the Docker Compose stack. An entry marked
+Verified on 2026-12-20 (bookings and starting a session on 2026-12-22) with live calls against the Docker Compose stack. An entry marked
 *(code)* is read from the source and was not run: verify it before a test relies on it.
 Roles: A = admin, D = doctor, P = patient. "Own" = a doctor's own patients, a patient's own record.
 
@@ -116,7 +120,7 @@ Identity headers a client sends are removed by the gateway: they change nothing.
 | Request | Roles | Success | Notes |
 |---|---|---|---|
 | `GET /auth/config` | public | 200 `AuthConfigDto` | `demoAccounts` equals `DEMO_ACCOUNTS` from the contracts. `registration` is `open` on a demo stack without Google |
-| `POST /auth/demo` `{ role }` | public | 200 `{ accessToken }` | The seeded account of the role. `role: "service"` → 400. Rate-limited |
+| `POST /auth/demo` `{ role }` or `{ email }` | public | 200 `{ accessToken }` | The seeded account of the role, or any account by its email. Both together → 400. An unknown email → 404. `role: "service"` → 400. Rate-limited |
 | `POST /auth/exchange` `{ code }` | public | 200 `{ accessToken }` | An unknown code → 401. A valid code needs Google sign-in *(code)* |
 | `GET /users/me` | A D P | 200 `UserDto` | |
 | `GET /users?role=` | A | 200 `UserDto[]` | Doctors and administrators only; `role=patient` → 400 |
@@ -134,14 +138,23 @@ Identity headers a client sends are removed by the gateway: they change nothing.
 | `POST /patients` | D | 201 `PatientDto` | Also creates the patient's sign-in account. Use `createPatient` for set-up |
 | `GET /patients/me` | P | 200 `PatientDto` | |
 | `GET /patients/{id}` | A D P | 200 `PatientDto` | Not own → 404 `Patient not found` |
-| `DELETE /patients/{id}` | A D | 204 | Also removes the sign-in account. A live session → 409 *(code)* |
+| `DELETE /patients/{id}` | A D | 204 | Also removes the sign-in account. A live session → 409. An upcoming booking → 409 `Cancel the upcoming bookings before you delete this patient` |
 | `GET /sessions/me` | P | 200 `SessionDto[]` | |
 | `GET /sessions/patient/{patientId}` | D P | 200 `SessionDto[]` | Not own → 404 |
 | `GET /sessions/{id}` | D P | 200 `SessionDto` | Not own → 404. An administrator → 403 |
 | `GET /sessions/active` | D | 200 `SessionDto[]` | The doctor's live sessions; `[]` when there is none |
+| `POST /sessions` `{ bookingId, o2Percentage }` | D | 201 `SessionDto` | The booking becomes `used`. Used before → 409 `A session already started from this booking`. A second live session → 409. Not own → 404 `Booking not found`. In demo mode the 15-minute limit is off |
+| `PUT /sessions/{id}/end` | D | 200 `SessionDto` | |
+| `GET /bookings` | A D P | 200 `BookingDto[]` | Own bookings; an administrator gets all |
+| `GET /bookings/slots` | P | 200 `DaySlotsDto[]` | The free times of the patient's doctor, for 14 days |
+| `POST /bookings` `{ startsAt }` | P | 201 `BookingDto` | Taken → 409 `This time is already taken. Choose another one.` Not a slot → 422 `The doctor has no slot at this time` |
+| `PUT /bookings/{id}/cancel` | A D P | 200 `BookingDto` | Not own → 404. Already closed → 409 |
+| `GET /bookings/settings` | A D P | 200 `BookingSettingsDto` | |
+| `PUT /bookings/settings` | A | 200 | Shared by the stack: do not change it in a test |
+| `GET /schedule`, `PUT /schedule/hours` | D | 200 `ScheduleDto` | |
+| `PUT`, `DELETE /schedule/blocked-days/{date}` | D | 200 `ScheduleDto` | A day with bookings → 409 `This day has bookings. Cancel them before you block it.` |
 
 Not verified yet: `/auth/registration/*` (patient self-registration), `PUT /patients/{id}/baseline`,
-`POST /sessions`, `PUT /sessions/{id}/end`,
 `PATCH /sessions/{id}/notes`, `/device`, `/analysis`, `/alerts`, `/reports`.
 
 **Facts to rely on**
@@ -152,7 +165,7 @@ Not verified yet: `/auth/registration/*` (patient self-registration), `PUT /pati
   demo patient.
 - The stack is shared. Other people add sessions and patients to the demo accounts: never
   assert a total count of a list, only that it holds or lacks the record of the test.
-- All three demo patients belong to the one demo doctor (GAP-01 in `KNOWN_ISSUES.md`).
+- All three demo patients belong to the one demo doctor. For a second doctor use `clinic`.
 - Dates are ISO strings; ids are UUIDs.
 
 ## Anti-patterns
@@ -167,6 +180,6 @@ Not verified yet: `/auth/registration/*` (patient self-registration), `PUT /pati
 | `expect(status).toBeTruthy()` / `toBeLessThan(500)` | The exact status, documented or observed |
 | A negative test that sends valid data or the wrong role | Change exactly one thing that makes the request invalid |
 | A "forbidden" test with no proof that the record exists | First read it as the role that may (see `roles.spec.ts`) |
-| `POST /auth/demo` in a fixture | The `tokens` fixture |
+| `POST /auth/demo` in a fixture | The `tokens` or the `clinic` fixture |
 | Changing or deleting demo data | Create your own record with an `E2E` name |
 | Asserting inside a client, or throwing on 4xx/5xx | Return `ApiResult`; assert in the spec |

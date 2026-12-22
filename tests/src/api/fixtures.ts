@@ -9,6 +9,7 @@ import type {
 } from '@hypoxy/contracts';
 import { z } from 'zod';
 import { createApi, type Api } from '@api/clients';
+import { withClinic, type Clinic } from '@api/clinic';
 import type { ApiResult, Identity } from '@api/http';
 import { groupsSchema, groupSchema, patientSchema } from '@api/schemas/patients';
 import {
@@ -41,6 +42,8 @@ export interface Cleanup {
 interface ApiWorkerFixtures {
   /** One access token per role, from the `setup` project. */
   tokens: RoleTokens;
+  /** A doctor with two patients of this worker, for tests that book or start sessions. */
+  clinic: Clinic;
 }
 
 export interface ApiFixtures {
@@ -91,6 +94,17 @@ export const test = base.extend<ApiFixtures, ApiWorkerFixtures>({
   tokens: [
     async ({}, use) => {
       await use(loadTokens());
+    },
+    { scope: 'worker' },
+  ],
+
+  clinic: [
+    async ({ playwright, tokens }, use, workerInfo) => {
+      const request = await playwright.request.newContext({
+        baseURL: workerInfo.project.use.baseURL,
+      });
+      await withClinic(request, createApi(request, { token: tokens.admin }), use);
+      await request.dispose();
     },
     { scope: 'worker' },
   ],

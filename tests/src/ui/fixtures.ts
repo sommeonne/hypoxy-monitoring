@@ -1,13 +1,16 @@
 import type { UserRole } from '@hypoxy/contracts';
 import { test as base } from '@api/fixtures';
 import { AdminPatientsPage } from '@ui/pages/AdminPatientsPage';
+import { BookPage } from '@ui/pages/BookPage';
 import { CabinetPage } from '@ui/pages/CabinetPage';
 import { AppShell } from '@ui/pages/components/AppShell';
 import { Toasts } from '@ui/pages/components/Toasts';
 import { LoginPage } from '@ui/pages/LoginPage';
+import { MyBookingsPage } from '@ui/pages/MyBookingsPage';
 import { NotFoundPage } from '@ui/pages/NotFoundPage';
 import { PatientDetailPage } from '@ui/pages/PatientDetailPage';
 import { PatientsPage } from '@ui/pages/PatientsPage';
+import { SchedulePage } from '@ui/pages/SchedulePage';
 import { SettingsPage } from '@ui/pages/SettingsPage';
 import { StaffPage } from '@ui/pages/StaffPage';
 
@@ -20,6 +23,11 @@ interface UiOptions {
 }
 
 interface UiFixtures {
+  /** Signs in with a token of a created account. Call it before the first page opens. */
+  signInWith: (token: string) => Promise<void>;
+  bookPage: BookPage;
+  myBookingsPage: MyBookingsPage;
+  schedulePage: SchedulePage;
   shell: AppShell;
   toasts: Toasts;
   loginPage: LoginPage;
@@ -58,6 +66,26 @@ export const test = base.extend<UiOptions & UiFixtures>({
     });
   },
 
+  signInWith: async ({ context }, use) => {
+    await use(async (token) => {
+      await context.addInitScript(
+        ([key, value]) => {
+          localStorage.setItem(key, value);
+        },
+        [TOKEN_STORAGE_KEY, token] as const,
+      );
+    });
+  },
+
+  bookPage: async ({ page }, use) => {
+    await use(new BookPage(page));
+  },
+  myBookingsPage: async ({ page }, use) => {
+    await use(new MyBookingsPage(page));
+  },
+  schedulePage: async ({ page }, use) => {
+    await use(new SchedulePage(page));
+  },
   shell: async ({ page }, use) => {
     await use(new AppShell(page));
   },

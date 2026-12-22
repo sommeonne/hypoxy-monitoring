@@ -19,6 +19,11 @@ export class AuthClient {
     return this.http.post('/auth/demo', { role });
   }
 
+  /** POST /auth/demo with an email: signs in as any account, in demo mode only. */
+  demoLoginByEmail(email: string): Promise<ApiResult> {
+    return this.http.post('/auth/demo', { email });
+  }
+
   /** POST /auth/exchange: swaps the one-time code of a Google sign-in for a token. */
   exchange(code: string): Promise<ApiResult> {
     return this.http.post('/auth/exchange', { code });
