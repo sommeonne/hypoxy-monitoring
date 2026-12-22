@@ -1,3 +1,4 @@
+import type { PaymentStatus } from './payment';
 import type { MetricStats } from './sessions';
 
 /** Payload that patient-service sends to user-service to keep a patient's sign-in account in step. */
@@ -45,4 +46,31 @@ export interface ConclusionDto {
 
 export interface CountDto {
   count: number;
+}
+
+/** payment-service: whether bookings are paid online on this server. */
+export interface PaymentConfigDto {
+  onlinePayment: boolean;
+}
+
+export interface CreatePaymentInput {
+  bookingId: string;
+  amountCents: number;
+  description: string;
+}
+
+/** The hosted page where the patient pays. */
+export interface PaymentPageDto {
+  url: string;
+}
+
+/** What payment-service tells session-service after each change. */
+export interface PaymentStateInput {
+  paymentId: string;
+  status: PaymentStatus;
+}
+
+export interface PaymentStateAnswer {
+  /** False when the payment came too late for its booking and must go back. */
+  accepted: boolean;
 }

@@ -13,6 +13,8 @@ export interface BootstrapOptions {
   docsPath?: string | false;
   /** Leave the body unparsed, for a service that streams requests on (the gateway). */
   rawBody?: boolean;
+  /** Parse the body and also keep its bytes on `req.rawBody`, to check a webhook signature. */
+  keepRawBody?: boolean;
   /** Runs before the routes are registered, for example to add Express middleware. */
   configure?: (app: INestApplication) => void;
 }
@@ -24,6 +26,7 @@ export async function bootstrapService(options: BootstrapOptions): Promise<void>
   const app = await NestFactory.create(options.module, {
     bufferLogs: true,
     bodyParser: !options.rawBody,
+    rawBody: options.keepRawBody ?? false,
   });
   app.useLogger(app.get(Logger));
   app.useGlobalPipes(

@@ -1,6 +1,7 @@
 import {
   BookingStatus,
   CancelledBy,
+  PaymentStatus,
   SLOT_MINUTES,
   WEEKDAYS,
   type BookingDto,
@@ -23,6 +24,9 @@ export const bookingSchema = contract<BookingDto>()(
     status: z.enum(BookingStatus),
     cancelledBy: z.enum(CancelledBy).nullable(),
     sessionId: uuid.nullable(),
+    holdExpiresAt: isoDateTime.nullable(),
+    paymentStatus: z.enum(PaymentStatus).nullable(),
+    refundDue: z.boolean(),
     createdAt: isoDateTime,
   }),
 );

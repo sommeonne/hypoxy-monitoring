@@ -63,6 +63,9 @@ export function toBookingDto(booking: Booking): BookingDto {
     status: booking.status,
     cancelledBy: booking.cancelledBy,
     sessionId: booking.sessionId,
+    holdExpiresAt: null,
+    paymentStatus: null,
+    refundDue: false,
     createdAt: booking.createdAt.toISOString(),
   };
 }

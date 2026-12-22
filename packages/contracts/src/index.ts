@@ -10,3 +10,4 @@ export * from './demo';
 export * from './conclusion';
 export * from './registration';
 export * from './booking';
+export * from './payment';
