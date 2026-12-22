@@ -1,8 +1,12 @@
+import { vi } from 'vitest';
 import {
+  BookingStatus,
   Gender,
   SessionStatus,
   UserRole,
   type AccessTokenPayload,
+  type BookingDto,
+  type BookingSettingsDto,
   type MeasurementDto,
   type PatientDto,
   type SessionDto,
@@ -96,6 +100,35 @@ export function makeSession(overrides: Partial<SessionDto> = {}): SessionDto {
   };
 }
 
+export function makeBooking(overrides: Partial<BookingDto> = {}): BookingDto {
+  return {
+    id: 'booking-1',
+    patientId: 'patient-1',
+    doctorId: 'user-1',
+    startsAt: '2026-12-29T08:00:00.000Z',
+    endsAt: '2026-12-29T09:00:00.000Z',
+    priceCents: 4000,
+    status: BookingStatus.Confirmed,
+    cancelledBy: null,
+    sessionId: null,
+    createdAt: '2026-12-22T09:00:00.000Z',
+    ...overrides,
+  };
+}
+
+export function makeBookingSettings(
+  overrides: Partial<BookingSettingsDto> = {},
+): BookingSettingsDto {
+  return {
+    slotMinutes: 60,
+    priceCents: 4000,
+    timeZone: 'Europe/Kyiv',
+    onlinePayment: false,
+    demo: false,
+    ...overrides,
+  };
+}
+
 /** A fetch Response with a JSON body. */
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(body === undefined ? null : JSON.stringify(body), {
@@ -114,4 +147,34 @@ export function requestUrl(input: RequestInfo | URL): string {
 /** The JSON body of a fetch call, or undefined when it sent none. */
 export function requestBody(init?: RequestInit): unknown {
   return typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : undefined;
+}
+
+export interface SentRequest {
+  method: string;
+  path: string;
+  body: unknown;
+}
+
+/**
+ * Replaces `fetch`. `handle` answers by method and path (without `/api`), and may return
+ * undefined for 404. The result lists every request that changes data.
+ */
+export function stubFetch(handle: (method: string, path: string) => unknown): SentRequest[] {
+  const sent: SentRequest[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn<typeof fetch>((input, init) => {
+      const path = requestUrl(input).replace(/^.*\/api/, '');
+      const method = init?.method ?? 'GET';
+      if (method !== 'GET') sent.push({ method, path, body: requestBody(init) });
+      const answer = handle(method, path);
+      if (answer instanceof Response) return Promise.resolve(answer);
+      return Promise.resolve(
+        answer === undefined
+          ? jsonResponse({ message: `No stub for ${method} ${path}` }, 404)
+          : jsonResponse(answer),
+      );
+    }),
+  );
+  return sent;
 }

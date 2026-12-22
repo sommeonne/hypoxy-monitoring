@@ -78,6 +78,13 @@ export const routes: RouteObject[] = [
                     ),
                   },
                   {
+                    path: 'bookings',
+                    ...page(
+                      () => import('@/features/bookings/admin-bookings-page'),
+                      (m) => m.AdminBookingsPage,
+                    ),
+                  },
+                  {
                     path: 'settings/:section?',
                     ...page(
                       () => import('@/features/admin/settings-page'),
@@ -94,6 +101,13 @@ export const routes: RouteObject[] = [
                     ...page(
                       () => import('@/features/patients/patients-page'),
                       (m) => m.PatientsPage,
+                    ),
+                  },
+                  {
+                    path: 'schedule',
+                    ...page(
+                      () => import('@/features/bookings/schedule-page'),
+                      (m) => m.SchedulePage,
                     ),
                   },
                   {
@@ -135,6 +149,20 @@ export const routes: RouteObject[] = [
                     ...page(
                       () => import('@/features/sessions/session-page'),
                       (m) => m.SessionPage,
+                    ),
+                  },
+                  {
+                    path: 'bookings',
+                    ...page(
+                      () => import('@/features/bookings/my-bookings-page'),
+                      (m) => m.MyBookingsPage,
+                    ),
+                  },
+                  {
+                    path: 'bookings/new',
+                    ...page(
+                      () => import('@/features/bookings/book-page'),
+                      (m) => m.BookPage,
                     ),
                   },
                   {

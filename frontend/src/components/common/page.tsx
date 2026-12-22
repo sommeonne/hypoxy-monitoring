@@ -61,7 +61,10 @@ export function PageSection({
   className?: string;
 }) {
   return (
-    <section className={cn('min-w-0 space-y-3', className)}>
+    <section
+      aria-label={typeof title === 'string' ? title : undefined}
+      className={cn('min-w-0 space-y-3', className)}
+    >
       {title || actions ? (
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div>

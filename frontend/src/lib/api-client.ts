@@ -113,7 +113,7 @@ export const api = {
     apiRequest<T>(path, { method: 'PUT', body: body ?? {} }),
   patch: <T>(path: string, body?: unknown) =>
     apiRequest<T>(path, { method: 'PATCH', body: body ?? {} }),
-  delete: (path: string) => apiRequest<undefined>(path, { method: 'DELETE' }),
+  delete: <T = undefined>(path: string) => apiRequest<T>(path, { method: 'DELETE' }),
 };
 
 export function getErrorMessage(error: unknown): string {

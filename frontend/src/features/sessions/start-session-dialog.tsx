@@ -1,7 +1,13 @@
 import { Alert02Icon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { O2_SETTING_RANGE, fullName, hasBaselineVitals, type PatientDto } from '@hypoxy/contracts';
+import {
+  O2_SETTING_RANGE,
+  fullName,
+  hasBaselineVitals,
+  type BookingDto,
+  type PatientDto,
+} from '@hypoxy/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { Controller, useForm } from 'react-hook-form';
@@ -16,7 +22,7 @@ import { Input } from '@/components/ui/input';
 import { Spinner } from '@/components/ui/spinner';
 import { StepIndicator } from '@/components/ui/step-indicator';
 import { BaselineForm } from '@/features/patients/baseline-form';
-import { ApiError, getErrorMessage } from '@/lib/api-client';
+import { getErrorMessage } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
 import { cn } from '@/lib/utils';
 import {
@@ -66,10 +72,13 @@ const STEPS = ['Baseline vitals', 'Session settings'] as const;
 
 export function StartSessionDialog({
   patient,
+  booking,
   open,
   onOpenChange,
 }: {
   patient: PatientDto;
+  /** The booking that the session uses. */
+  booking: BookingDto;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -84,6 +93,7 @@ export function StartSessionDialog({
       {/* The dialog mounts its content on every open, so each start begins fresh. */}
       <StartSessionContent
         patient={patient}
+        booking={booking}
         onDone={() => {
           onOpenChange(false);
         }}
@@ -92,11 +102,17 @@ export function StartSessionDialog({
   );
 }
 
+interface StartProps {
+  patient: PatientDto;
+  booking: BookingDto;
+  onDone: () => void;
+}
+
 /**
  * A session compares the reaction to hypoxia with the patient's resting vitals. When they
  * are missing, the dialog asks for them first, then shows the session settings.
  */
-function StartSessionContent({ patient, onDone }: { patient: PatientDto; onDone: () => void }) {
+function StartSessionContent({ patient, booking, onDone }: StartProps) {
   const [askBaseline] = useState(() => !hasBaselineVitals(patient));
   const [step, setStep] = useState<0 | 1>(askBaseline ? 0 : 1);
 
@@ -133,13 +149,13 @@ function StartSessionContent({ patient, onDone }: { patient: PatientDto; onDone:
           />
         </>
       ) : (
-        <SessionSettingsForm patient={patient} onDone={onDone} />
+        <SessionSettingsForm patient={patient} booking={booking} onDone={onDone} />
       )}
     </div>
   );
 }
 
-function SessionSettingsForm({ patient, onDone }: { patient: PatientDto; onDone: () => void }) {
+function SessionSettingsForm({ patient, booking, onDone }: StartProps) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const form = useForm<StartSessionValues, unknown, StartSessionOutput>({
@@ -151,21 +167,20 @@ function SessionSettingsForm({ patient, onDone }: { patient: PatientDto; onDone:
   const start = useMutation({
     mutationFn: (values: StartSessionOutput) =>
       sessionsApi.start({
-        patientId: patient.id,
+        bookingId: booking.id,
         o2Percentage: values.o2Percentage,
         plannedDurationSeconds: values.plannedMinutes ? values.plannedMinutes * 60 : null,
       }),
     onSuccess: (session) => {
       queryClient.setQueryData(queryKeys.session(session.id), session);
       void queryClient.invalidateQueries({ queryKey: queryKeys.activeSessions });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.bookings });
       void queryClient.invalidateQueries({ queryKey: queryKeys.patientSessions(patient.id) });
       toast.success('Session started');
       onDone();
       void navigate(`/sessions/${session.id}`);
     },
   });
-
-  const conflict = start.error instanceof ApiError && start.error.status === 409;
 
   return (
     <form
@@ -244,11 +259,7 @@ function SessionSettingsForm({ patient, onDone }: { patient: PatientDto; onDone:
 
       {start.isError ? (
         <Alert variant="destructive">
-          <AlertDescription>
-            {conflict
-              ? 'You already run a live session. End it before you start a new one.'
-              : getErrorMessage(start.error)}
-          </AlertDescription>
+          <AlertDescription>{getErrorMessage(start.error)}</AlertDescription>
         </Alert>
       ) : null}
 

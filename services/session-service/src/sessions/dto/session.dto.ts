@@ -23,7 +23,7 @@ const notNull = (_object: object, value: unknown): boolean => value !== null && 
 
 export class StartSessionDto implements StartSessionInput {
   @IsUUID()
-  patientId!: string;
+  bookingId!: string;
 
   @ApiProperty({ minimum: O2_SETTING_RANGE.min, maximum: O2_SETTING_RANGE.max })
   @IsNumber({ maxDecimalPlaces: 1 })

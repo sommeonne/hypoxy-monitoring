@@ -17,6 +17,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { getErrorMessage } from '@/lib/api-client';
 import { queryKeys } from '@/lib/query-keys';
 import { useGroupsQuery } from '@/features/patients/queries';
+import { BookingSettingsForm } from './booking-settings-form';
 import { useSpecializationsQuery } from './queries';
 
 interface Item {
@@ -161,8 +162,8 @@ function CatalogCard({
   );
 }
 
-/** One sub-tab per list. The active one is in the URL: /admin/settings/<section>. */
-const SETTINGS_SECTIONS = ['specializations', 'groups'] as const;
+/** One sub-tab per section. The active one is in the URL: /admin/settings/<section>. */
+const SETTINGS_SECTIONS = ['specializations', 'groups', 'booking'] as const;
 type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 
 const isSettingsSection = (value: string | undefined): value is SettingsSection =>
@@ -190,7 +191,10 @@ export function SettingsPage() {
 
   return (
     <Page>
-      <PageHeader title="Settings" description="Lists that doctors and patients pick from." />
+      <PageHeader
+        title="Settings"
+        description="Lists that doctors and patients pick from, and the booking rules."
+      />
       <Tabs
         value={section}
         onValueChange={(next: SettingsSection) => {
@@ -198,13 +202,14 @@ export function SettingsPage() {
         }}
         className="gap-4"
       >
-        <TabsList aria-label="Settings lists">
+        <TabsList aria-label="Settings sections">
           <TabsTrigger value="specializations">
             Specializations <TabCount count={specializations.data?.length} />
           </TabsTrigger>
           <TabsTrigger value="groups">
             Patient groups <TabCount count={groups.data?.length} />
           </TabsTrigger>
+          <TabsTrigger value="booking">Booking</TabsTrigger>
         </TabsList>
         <TabsContent value="specializations" className="max-w-2xl">
           <CatalogCard
@@ -269,6 +274,9 @@ export function SettingsPage() {
             removeWarning="Patients in this group stay, without a group."
             emptyText="No groups yet."
           />
+        </TabsContent>
+        <TabsContent value="booking" className="max-w-2xl">
+          <BookingSettingsForm />
         </TabsContent>
       </Tabs>
     </Page>

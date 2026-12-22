@@ -16,6 +16,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton';
 import { useNow } from '@/hooks/use-now';
 import { formatDate, formatDuration, formatDurationLong } from '@/lib/format';
+import { NextBookingCard } from '@/features/bookings/next-booking-card';
 import { SessionsTable } from '@/features/sessions/sessions-table';
 import { DoctorCard } from './doctor-card';
 import { UnlinkedAccount } from './unlinked-account';
@@ -145,6 +146,7 @@ export function OverviewPage() {
             </div>
 
             <div className="space-y-5">
+              <NextBookingCard />
               <DoctorCard
                 doctor={doctor.data}
                 loading={doctor.isPending && doctor.fetchStatus !== 'idle'}

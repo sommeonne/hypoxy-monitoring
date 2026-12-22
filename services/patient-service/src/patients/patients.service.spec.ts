@@ -152,6 +152,17 @@ describe('PatientsService', () => {
       expect(repo.softRemove).not.toHaveBeenCalled();
     });
 
+    it('refuses while the patient has an upcoming booking', async () => {
+      repo.findOne.mockResolvedValue(makePatient());
+      client.get.mockImplementation((_base: string, path: string) =>
+        Promise.resolve({ count: path.endsWith('/upcoming-bookings/count') ? 1 : 0 }),
+      );
+      await expect(service.remove('patient-1', doctor)).rejects.toThrow(
+        'Cancel the upcoming bookings before you delete this patient',
+      );
+      expect(repo.softRemove).not.toHaveBeenCalled();
+    });
+
     it('soft-deletes the record and removes the account', async () => {
       repo.findOne.mockResolvedValue(makePatient());
       client.get.mockResolvedValue({ count: 0 });

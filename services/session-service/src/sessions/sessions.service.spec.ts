@@ -1,7 +1,13 @@
 import { ConflictException, NotFoundException, UnprocessableEntityException } from '@nestjs/common';
 import type { ConfigService } from '@nestjs/config';
 import { QueryFailedError, type Repository } from 'typeorm';
-import { REDIS_CHANNELS, Role, SessionStatus, type SessionStatsDto } from '@hypoxy/contracts';
+import {
+  BookingStatus,
+  REDIS_CHANNELS,
+  Role,
+  SessionStatus,
+  type SessionStatsDto,
+} from '@hypoxy/contracts';
 import {
   SERVICE_IDENTITY,
   type AuthUser,
@@ -10,6 +16,7 @@ import {
 } from '@hypoxy/nest-common';
 import { SessionsService } from './sessions.service';
 import { Session } from './session.entity';
+import { Booking } from '../scheduling/booking.entity';
 
 const doctor: AuthUser = { id: 'doctor-1', role: Role.Doctor, patientId: null };
 const patientUser: AuthUser = { id: 'user-3', role: Role.Patient, patientId: 'patient-1' };
@@ -46,14 +53,41 @@ type Repo = jest.Mocked<
   Pick<Repository<Session>, 'find' | 'findOne' | 'exists' | 'save' | 'create' | 'count'>
 >;
 
+const MINUTE = 60_000;
+
+/** A confirmed booking whose slot starts in `startsIn` minutes. */
+function makeBooking(startsIn = 10, overrides: Partial<Booking> = {}): Booking {
+  const startsAt = new Date(Date.now() + startsIn * MINUTE);
+  return Object.assign(new Booking(), {
+    id: 'booking-1',
+    patientId: 'patient-1',
+    doctorId: doctor.id,
+    startsAt,
+    endsAt: new Date(startsAt.getTime() + 60 * MINUTE),
+    status: BookingStatus.Confirmed,
+    sessionId: null,
+    ...overrides,
+  });
+}
+
 describe('SessionsService', () => {
   let repo: Repo;
   let redis: jest.Mocked<Pick<RedisService, 'publish' | 'setJson' | 'getJson' | 'delete'>>;
   let client: jest.Mocked<Pick<ServiceClient, 'get' | 'post'>>;
   let service: SessionsService;
+  const bookings = { findOne: jest.fn(), save: jest.fn() };
+  const env: Record<string, string> = {};
 
   beforeEach(() => {
+    delete env.DEMO_MODE;
+    bookings.findOne.mockReset().mockImplementation(() => Promise.resolve(makeBooking()));
+    bookings.save.mockReset();
+    const manager = {
+      getRepository: (entity: unknown) => (entity === Booking ? bookings : repo),
+      transaction: (run: (m: unknown) => unknown) => run(manager),
+    };
     repo = {
+      manager,
       find: jest.fn().mockResolvedValue([]),
       findOne: jest.fn(),
       exists: jest.fn().mockResolvedValue(false),
@@ -67,7 +101,7 @@ describe('SessionsService', () => {
     } as unknown as Repo;
     redis = { publish: jest.fn(), setJson: jest.fn(), getJson: jest.fn(), delete: jest.fn() };
     client = { get: jest.fn(), post: jest.fn() };
-    const config = { get: jest.fn() } as unknown as ConfigService;
+    const config = { get: (key: string) => env[key] } as unknown as ConfigService;
     service = new SessionsService(
       repo as unknown as Repository<Session>,
       redis as unknown as RedisService,
@@ -112,7 +146,7 @@ describe('SessionsService', () => {
     );
 
     it('starts a session, routes the device to it and announces it', async () => {
-      const session = await service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 });
+      const session = await service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 });
       expect(session.status).toBe(SessionStatus.Active);
       expect(redis.setJson).toHaveBeenCalledWith('session:doctor:doctor-1', {
         sessionId: 'session-1',
@@ -125,23 +159,84 @@ describe('SessionsService', () => {
       );
     });
 
+    it('uses the booking in the same transaction, with its row locked', async () => {
+      await service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 });
+      expect(repo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ bookingId: 'booking-1', patientId: 'patient-1' }),
+      );
+      expect(bookings.findOne).toHaveBeenLastCalledWith({
+        where: { id: 'booking-1' },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(bookings.save).toHaveBeenCalledWith(
+        expect.objectContaining({ status: BookingStatus.Used, sessionId: 'session-1' }),
+      );
+    });
+
+    it('does not find the booking of another doctor', async () => {
+      bookings.findOne.mockResolvedValue(makeBooking(10, { doctorId: 'doctor-2' }));
+      await expect(
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
+      ).rejects.toThrow('Booking not found');
+      expect(client.get).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      BookingStatus.Held,
+      BookingStatus.Used,
+      BookingStatus.Cancelled,
+      BookingStatus.Expired,
+    ])('does not start from a %s booking', async (status) => {
+      bookings.findOne.mockResolvedValue(makeBooking(10, { status }));
+      await expect(
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
+      ).rejects.toThrow(ConflictException);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it('starts only once when two starts race', async () => {
+      bookings.findOne
+        .mockResolvedValueOnce(makeBooking())
+        .mockResolvedValueOnce(makeBooking(10, { status: BookingStatus.Used }));
+      await expect(
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
+      ).rejects.toThrow(ConflictException);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['16 minutes early', 16, false, false],
+      ['15 minutes early', 15, false, true],
+      ['during the slot', -59, false, true],
+      ['after the slot', -60, false, false],
+      ['days early on a demo server', 5000, true, true],
+      ['after the slot on a demo server', -60, true, false],
+    ])('checks the time: %s', async (_name, startsIn, demo, allowed) => {
+      jest.useFakeTimers();
+      if (demo) env.DEMO_MODE = 'true';
+      bookings.findOne.mockResolvedValue(makeBooking(startsIn));
+      const starting = service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 });
+      if (allowed) await expect(starting).resolves.toMatchObject({ id: 'session-1' });
+      else await expect(starting).rejects.toThrow(UnprocessableEntityException);
+    });
+
     it('does not start a session for another doctor’s patient', async () => {
       client.get.mockResolvedValue({ id: 'patient-1', doctorId: 'doctor-2', ...baseline });
       await expect(
-        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
       ).rejects.toThrow(NotFoundException);
       expect(repo.save).not.toHaveBeenCalled();
     });
 
     it('looks the patient up as the doctor, so a deleted patient is not found', async () => {
-      await service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 });
+      await service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 });
       // The internal route also returns deleted patients, so that old sessions show a name.
       expect(client.get).toHaveBeenCalledWith(expect.any(String), '/patients/patient-1', doctor);
 
       repo.save.mockClear();
       client.get.mockRejectedValue(new NotFoundException('Patient not found'));
       await expect(
-        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
       ).rejects.toThrow(NotFoundException);
       expect(repo.save).not.toHaveBeenCalled();
     });
@@ -154,7 +249,7 @@ describe('SessionsService', () => {
         baselineTidalVolume: null,
       });
       await expect(
-        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
       ).rejects.toThrow(UnprocessableEntityException);
       expect(repo.save).not.toHaveBeenCalled();
     });
@@ -162,14 +257,14 @@ describe('SessionsService', () => {
     it('allows one live session per doctor', async () => {
       repo.exists.mockResolvedValueOnce(true);
       await expect(
-        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
       ).rejects.toThrow('You already have a live session');
     });
 
     it('allows one live session per patient', async () => {
       repo.exists.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
       await expect(
-        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
       ).rejects.toThrow('This patient already has a live session');
     });
 
@@ -178,7 +273,7 @@ describe('SessionsService', () => {
         new QueryFailedError('INSERT', [], Object.assign(new Error('dup'), { code: '23505' })),
       );
       await expect(
-        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+        service.start(doctor, { bookingId: 'booking-1', o2Percentage: 12 }),
       ).rejects.toThrow(ConflictException);
     });
   });

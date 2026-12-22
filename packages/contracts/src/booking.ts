@@ -142,7 +142,7 @@ export function isMissed(
 
 /** When a session can start from a booking. `from` is null when there is no earliest time. */
 export function startWindow(
-  booking: Pick<BookingDto, 'startsAt' | 'endsAt'>,
+  booking: { startsAt: IsoDateString | Date; endsAt: IsoDateString | Date },
   { demo }: { demo: boolean },
 ): { from: Date | null; until: Date } {
   return {

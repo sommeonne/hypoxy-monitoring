@@ -135,6 +135,13 @@ export class PatientsService {
     );
     if (count > 0)
       throw new ConflictException('End the live session before you delete this patient');
+    const upcoming = await this.client.get<CountDto>(
+      serviceUrl(this.config, 'SESSION_SERVICE_URL'),
+      `/internal/patients/${patient.id}/upcoming-bookings/count`,
+      SERVICE_IDENTITY,
+    );
+    if (upcoming.count > 0)
+      throw new ConflictException('Cancel the upcoming bookings before you delete this patient');
     await this.repo.softRemove(patient);
     await this.removeAccount(patient.id);
   }

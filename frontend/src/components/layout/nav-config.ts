@@ -1,5 +1,6 @@
 import {
   Calendar03Icon,
+  CalendarCheckIn01Icon,
   DashboardSquare01Icon,
   Settings02Icon,
   Stethoscope02Icon,
@@ -28,17 +29,32 @@ export const NAV_BY_ROLE: Record<UserRole, { label: string; items: NavItem[] }> 
     items: [
       { id: 'staff', title: 'Staff', href: '/admin/staff', icon: Stethoscope02Icon },
       { id: 'patients', title: 'Patients', href: '/admin/patients', icon: UserGroupIcon },
+      {
+        id: 'bookings',
+        title: 'Bookings',
+        href: '/admin/bookings',
+        icon: CalendarCheckIn01Icon,
+      },
       { id: 'settings', title: 'Settings', href: '/admin/settings', icon: Settings02Icon },
     ],
   },
   [UserRole.Doctor]: {
     label: 'Clinic',
-    items: [{ id: 'patients', title: 'Patients', href: '/patients', icon: UserMultiple02Icon }],
+    items: [
+      { id: 'patients', title: 'Patients', href: '/patients', icon: UserMultiple02Icon },
+      { id: 'schedule', title: 'Schedule', href: '/schedule', icon: CalendarCheckIn01Icon },
+    ],
   },
   [UserRole.Patient]: {
     label: 'My care',
     items: [
       { id: 'overview', title: 'Overview', href: '/me', icon: DashboardSquare01Icon, end: true },
+      {
+        id: 'bookings',
+        title: 'My bookings',
+        href: '/me/bookings',
+        icon: CalendarCheckIn01Icon,
+      },
       { id: 'sessions', title: 'My sessions', href: '/me/sessions', icon: Calendar03Icon },
       { id: 'profile', title: 'Profile and doctor', href: '/me/profile', icon: UserAccountIcon },
     ],

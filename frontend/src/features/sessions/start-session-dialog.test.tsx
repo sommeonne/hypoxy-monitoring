@@ -2,7 +2,14 @@ import type { PatientDto } from '@hypoxy/contracts';
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { jsonResponse, makePatient, makeSession, requestBody, requestUrl } from '@/test/fixtures';
+import {
+  jsonResponse,
+  makeBooking,
+  makePatient,
+  makeSession,
+  requestBody,
+  requestUrl,
+} from '@/test/fixtures';
 import { renderRoutes } from '@/test/render';
 import { StartSessionDialog } from './start-session-dialog';
 
@@ -39,7 +46,14 @@ async function renderDialog(patient: PatientDto) {
     [
       {
         path: '/patients/:id',
-        element: <StartSessionDialog patient={patient} open onOpenChange={vi.fn()} />,
+        element: (
+          <StartSessionDialog
+            patient={patient}
+            booking={makeBooking()}
+            open
+            onOpenChange={vi.fn()}
+          />
+        ),
       },
       { path: '/sessions/:id', element: <p>Live session</p> },
     ],
@@ -96,6 +110,6 @@ describe('StartSessionDialog', () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe('/sessions/session-9');
     });
-    expect(sent[1]).toMatchObject({ method: 'POST', body: { patientId: 'patient-1' } });
+    expect(sent[1]).toMatchObject({ method: 'POST', body: { bookingId: 'booking-1' } });
   });
 });

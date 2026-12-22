@@ -17,6 +17,10 @@ export class Session {
   @Column({ type: 'uuid' })
   doctorId!: string;
 
+  /** Empty only for sessions from before bookings, and for seeded ones. */
+  @Column({ type: 'uuid', nullable: true, unique: true })
+  bookingId!: string | null;
+
   @Column({ type: 'enum', enum: Object.values(SessionStatus), default: SessionStatus.Active })
   status!: SessionStatus;
 

@@ -46,7 +46,8 @@ export interface SessionDto {
 }
 
 export interface StartSessionInput {
-  patientId: string;
+  /** A confirmed booking of the doctor. It names the patient. */
+  bookingId: string;
   o2Percentage: number;
   /** Leave empty for a session without a time limit. */
   plannedDurationSeconds?: number | null;

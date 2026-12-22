@@ -11,11 +11,14 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
 import {
+  BookingStatus,
   REDIS_CHANNELS,
   Role,
   SessionStatus,
   activeSessionKey,
   hasBaselineVitals,
+  isDemoMode,
+  startWindow,
   type ActiveSessionPointer,
   type ConclusionDto,
   type CountDto,
@@ -30,6 +33,7 @@ import {
   serviceUrl,
   type AuthUser,
 } from '@hypoxy/nest-common';
+import { Booking } from '../scheduling/booking.entity';
 import { Session, toSessionDto } from './session.entity';
 import { EMPTY_STATS, buildConcludeInput, buildSummary } from './session-summary';
 
@@ -65,11 +69,18 @@ export class SessionsService implements OnApplicationBootstrap, OnApplicationShu
     this.timers.clear();
   }
 
+  /** Starts the session of a booking. The booking can be used once. */
   async start(doctor: AuthUser, input: StartSessionInput): Promise<Session> {
+    const booking = await this.repo.manager
+      .getRepository(Booking)
+      .findOne({ where: { id: input.bookingId } });
+    if (booking?.doctorId !== doctor.id) throw new NotFoundException('Booking not found');
+    this.assertCanStart(booking);
+
     // As the doctor, not as a service: the internal route also returns deleted patients.
     const patient = await this.client.get<PatientDto>(
       this.url('PATIENT_SERVICE_URL'),
-      `/patients/${input.patientId}`,
+      `/patients/${booking.patientId}`,
       doctor,
     );
     if (patient.doctorId !== doctor.id) throw new NotFoundException('Patient not found');
@@ -92,16 +103,32 @@ export class SessionsService implements OnApplicationBootstrap, OnApplicationShu
 
     let session: Session;
     try {
-      session = await this.repo.save(
-        this.repo.create({
-          patientId: patient.id,
-          doctorId: doctor.id,
-          status: SessionStatus.Active,
-          startedAt: new Date(),
-          o2Percentage: input.o2Percentage,
-          plannedDurationSeconds: input.plannedDurationSeconds ?? null,
-        }),
-      );
+      session = await this.repo.manager.transaction(async (manager) => {
+        const bookings = manager.getRepository(Booking);
+        // Locked and checked again: it can be cancelled or used since the first read.
+        const locked = await bookings.findOne({
+          where: { id: booking.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) throw new NotFoundException('Booking not found');
+        this.assertCanStart(locked);
+        const sessions = manager.getRepository(Session);
+        const saved = await sessions.save(
+          sessions.create({
+            bookingId: locked.id,
+            patientId: patient.id,
+            doctorId: doctor.id,
+            status: SessionStatus.Active,
+            startedAt: new Date(),
+            o2Percentage: input.o2Percentage,
+            plannedDurationSeconds: input.plannedDurationSeconds ?? null,
+          }),
+        );
+        locked.status = BookingStatus.Used;
+        locked.sessionId = saved.id;
+        await bookings.save(locked);
+        return saved;
+      });
     } catch (error) {
       // Two starts at the same moment: the partial unique index lets only one through.
       if (isUniqueViolation(error)) throw new ConflictException('A live session already exists');
@@ -112,6 +139,27 @@ export class SessionsService implements OnApplicationBootstrap, OnApplicationShu
     this.scheduleAutoEnd(session);
     await this.redis.publish(REDIS_CHANNELS.sessions, toSessionDto(session));
     return session;
+  }
+
+  private assertCanStart(booking: Booking): void {
+    if (booking.status !== BookingStatus.Confirmed) {
+      throw new ConflictException(
+        booking.status === BookingStatus.Used
+          ? 'A session already started from this booking'
+          : 'This booking is not confirmed',
+      );
+    }
+    const { from, until } = startWindow(booking, {
+      demo: isDemoMode({ DEMO_MODE: this.config.get<string>('DEMO_MODE') }),
+    });
+    if (from && Date.now() < from.getTime()) {
+      throw new UnprocessableEntityException(
+        'A session can start at most 15 minutes before the booked time',
+      );
+    }
+    if (Date.now() >= until.getTime()) {
+      throw new UnprocessableEntityException('The booked time has passed');
+    }
   }
 
   /** Ends a live session once, even when the timer and the doctor end it at the same time. */

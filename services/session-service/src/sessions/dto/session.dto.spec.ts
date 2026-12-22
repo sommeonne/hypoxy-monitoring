@@ -6,13 +6,13 @@ import { StartSessionDto, UpdateSessionNotesDto } from './session.dto';
 describe('session DTOs', () => {
   it('validates the O2 setting and the planned duration', async () => {
     const valid = plainToInstance(StartSessionDto, {
-      patientId: '00000000-0000-4000-8000-000000000101',
+      bookingId: '00000000-0000-4000-8000-000000000101',
       o2Percentage: 12.5,
       plannedDurationSeconds: null,
     });
     expect(await validate(valid)).toEqual([]);
     const invalid = plainToInstance(StartSessionDto, {
-      patientId: '00000000-0000-4000-8000-000000000101',
+      bookingId: '00000000-0000-4000-8000-000000000101',
       o2Percentage: 30,
       plannedDurationSeconds: 99_999,
     });
