@@ -22,9 +22,9 @@ or Excel report. Patients have their own cabinet with their sessions, results an
 
 | Role          | What they can do                                                                                                                                                                                                                                                                             |
 | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Administrator | Manage doctors and administrators, see and delete any patient, and manage specializations and patient groups.                                                                                                                                                                                                                          |
-| Doctor        | Add and edit their own patients in a four-step form, record baseline vitals (a session needs them), run **one live session at a time**, see live vitals and critical alerts, write notes, end the session, download PDF/Excel reports, and email the report to the patient.                                                                                           |
-| Patient       | Sign in to the patient cabinet: see their live session (read only), past sessions with charts, alerts, conclusions and the doctor's notes, download their PDF and Excel reports, and see their doctor's contact details. A patient either registers by themselves and chooses a doctor, or gets an account from the email the doctor enters. |
+| Administrator | Manage doctors and administrators, see and delete any patient, see and cancel any booking, set the slot length and the price, and manage specializations and patient groups.                                                                                                                                                                                                                          |
+| Doctor        | Add and edit their own patients in a four-step form, record baseline vitals (a session needs them), set working hours and blocked days, start a session from a booking, run **one live session at a time**, see live vitals and critical alerts, write notes, end the session, download PDF/Excel reports, and email the report to the patient.                                                                                           |
+| Patient       | Sign in to the patient cabinet: book a free time of their doctor or cancel a booking, see their live session (read only), past sessions with charts, alerts, conclusions and the doctor's notes, download their PDF and Excel reports, and see their doctor's contact details. A patient either registers by themselves and chooses a doctor, or gets an account from the email the doctor enters. |
 
 ## Quick start
 
@@ -36,10 +36,13 @@ docker compose up --build
 ```
 
 Open <http://localhost> and pick a demo account (admin, doctor or patient). Demo mode
-(`DEMO_MODE=true`) seeds three patients and six completed sessions with readings.
+(`DEMO_MODE=true`) seeds three patients, six completed sessions with readings, the doctor's
+working hours and an upcoming booking.
 
-To see a live session, sign in as the doctor, open a patient and press **Start session**. Then
-start the device simulator in a second terminal:
+A session starts from a booking. Sign in as the doctor, open **Schedule** and press **Start
+session** next to a booking. If there is none, sign in as the patient and book a time. A demo
+server lets the session start before the booked time. Then start the device simulator in a
+second terminal:
 
 ```bash
 npm install
@@ -90,6 +93,16 @@ When the session ends (by the doctor or when the planned time is up), session-se
 the statistics, asks analysis-service for the conclusion and announces the update to the doctor
 and the patient.
 
+**Booking**
+
+session-service owns the working hours, the bookings and the sessions, so the booking is marked
+as used in the same transaction that starts the session. A PostgreSQL exclusion constraint makes
+two overlapping bookings of one doctor impossible, also when two patients press the button at the
+same moment. A doctor can start a session from 15 minutes before the booked time until its end.
+
+The price is shown, but nothing is charged: online payment is the next step. The plan is in
+[`docs/design`](docs/design/2026-12-22-booking-and-payments.md).
+
 ### Packages
 
 | Path                   | What it holds                                                                                                                                   |
@@ -115,7 +128,8 @@ and the patient.
 - Google sign-in returns a one-time code, never the JWT, in the redirect URL.
 - Patients register with their Google account, so the email is verified: the Google callback
   hands the registration form a short-lived ticket for that email. A demo server without
-  Google lets anyone register with any email. Without Google and without demo mode,
+  Google lets anyone register with any email, and demo mode lets anyone sign in as any account
+  by its email. Never put real data on a demo server. Without Google and without demo mode,
   registration is closed.
 - nginx rate-limits the sign-in routes.
 
@@ -177,6 +191,8 @@ The database schema follows the entities (`DB_SYNCHRONIZE=true`), which suits a 
 pulling schema changes, reset the volume with `docker compose down -v`.
 
 ### Configuration
+
+Working hours and booking times are in `CLINIC_TIME_ZONE` (default `Europe/Kyiv`).
 
 All settings are in [`.env.example`](.env.example). With `NODE_ENV=production`, the services
 refuse to start without `JWT_SECRET`, `ENCRYPTION_KEY` and `INTERNAL_API_TOKEN`. Google sign-in

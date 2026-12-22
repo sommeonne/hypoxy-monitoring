@@ -33,7 +33,7 @@ npm run e2e                          # Playwright against the running stack (not
 | `services/api-gateway` | The only public service: verifies the JWT, sets the identity headers, proxies, Socket.IO |
 | `services/user-service` | Accounts, sign-in (Google, demo), specializations |
 | `services/patient-service` | Patients (encrypted personal data), patient groups |
-| `services/session-service` | Sessions: start, end, notes, statistics |
+| `services/session-service` | Sessions: start, end, notes, statistics. Working hours, blocked days and bookings (`src/scheduling`) |
 | `services/device-service` | Readings from the device |
 | `services/analysis-service`, `alert-service`, `report-service` | Critical values and conclusions; alerts; PDF, Excel and email |
 | `frontend` | React 19, React Router 7, TanStack Query, Tailwind 4, Base UI, React Hook Form + Zod; `nginx.conf` |
@@ -60,6 +60,14 @@ the typed service client and `/internal` routes, or through Redis.
   any email is open only on a demo server without Google.
 - Sign-in routes are rate-limited in nginx. Google sign-in puts a one-time code in the
   redirect URL, never the JWT.
+
+## Bookings
+
+- A session starts only from a confirmed booking, and a booking starts one session.
+- The database refuses overlapping bookings (an exclusion constraint). Do not replace it with a
+  check in the code.
+- Inside a transaction pass its `manager` on. A second connection there empties the pool under load.
+- Store UTC. Show and calculate slots in the clinic's time zone (`CLINIC_TIME_ZONE`).
 
 ## Type safety
 
