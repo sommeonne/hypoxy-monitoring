@@ -60,6 +60,7 @@ export class ScheduleService {
       slotMinutes,
       priceCents,
       timeZone: this.timeZone,
+      // The controller fills it in: no call to another service in a transaction.
       onlinePayment: false,
       demo: this.demo,
     };

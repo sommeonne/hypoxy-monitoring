@@ -46,6 +46,7 @@ describe('BookingsService', () => {
     count: jest.fn(),
     exists: jest.fn(),
     save: jest.fn(),
+    update: jest.fn(),
     create: jest.fn((data: Partial<Booking>) => Object.assign(new Booking(), data)),
     manager: { transaction: jest.fn(), getRepository: jest.fn() },
   };

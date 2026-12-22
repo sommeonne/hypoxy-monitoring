@@ -38,6 +38,9 @@ jobs:
     timeout-minutes: 40
     env:
       DEMO_MODE: 'true'
+      # The booking tests expect a booking to be confirmed at once. Payment tests come later and
+      # need a run of their own, with payments on.
+      PAYMENTS_ENABLED: 'false'
       E2E_BASE_URL: http://localhost
     steps:
       - uses: actions/checkout@v7
