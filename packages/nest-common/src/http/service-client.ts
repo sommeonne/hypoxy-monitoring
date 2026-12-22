@@ -7,7 +7,9 @@ import {
   Injectable,
   Logger,
   NotFoundException,
+  ServiceUnavailableException,
   UnauthorizedException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { identityHeaders, type AuthUser } from '../auth/auth-user';
 
@@ -33,6 +35,10 @@ export function upstreamException(status: number, message: string): HttpExceptio
       return new NotFoundException(message);
     case 409:
       return new ConflictException(message);
+    case 422:
+      return new UnprocessableEntityException(message);
+    case 503:
+      return new ServiceUnavailableException(message);
     default:
       return new BadGatewayException(message);
   }
@@ -99,8 +105,14 @@ export class ServiceClient {
     return this.request<T>(baseUrl, path, user);
   }
 
-  post<T>(baseUrl: string, path: string, user: AuthUser, body: unknown): Promise<T> {
-    return this.request<T>(baseUrl, path, user, { method: 'POST', body });
+  post<T>(
+    baseUrl: string,
+    path: string,
+    user: AuthUser,
+    body: unknown,
+    timeoutMs?: number,
+  ): Promise<T> {
+    return this.request<T>(baseUrl, path, user, { method: 'POST', body, timeoutMs });
   }
 
   put<T>(baseUrl: string, path: string, user: AuthUser, body: unknown): Promise<T> {

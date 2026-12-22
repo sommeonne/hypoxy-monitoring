@@ -13,6 +13,8 @@ COPY services/device-service/package.json services/device-service/
 COPY services/analysis-service/package.json services/analysis-service/
 COPY services/alert-service/package.json services/alert-service/
 COPY services/report-service/package.json services/report-service/
+COPY services/payment-service/package.json services/payment-service/
+COPY services/stripe-stub/package.json services/stripe-stub/
 COPY services/api-gateway/package.json services/api-gateway/
 COPY frontend/package.json frontend/
 RUN --mount=type=cache,target=/root/.npm npm ci --no-audit --no-fund --workspace=frontend --include-workspace-root

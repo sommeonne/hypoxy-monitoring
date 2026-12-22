@@ -13,7 +13,11 @@ export function createLoggerModule(): DynamicModule {
     pinoHttp: {
       level: process.env.LOG_LEVEL ?? 'info',
       autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false },
-      redact: ['req.headers.authorization', 'req.headers.cookie'],
+      redact: [
+        'req.headers.authorization',
+        'req.headers.cookie',
+        'req.headers["x-internal-token"]',
+      ],
       ...(pretty ? { transport: { target: 'pino-pretty', options: { singleLine: true } } } : {}),
     },
   });

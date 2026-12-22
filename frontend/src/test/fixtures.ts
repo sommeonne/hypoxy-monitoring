@@ -111,6 +111,9 @@ export function makeBooking(overrides: Partial<BookingDto> = {}): BookingDto {
     status: BookingStatus.Confirmed,
     cancelledBy: null,
     sessionId: null,
+    holdExpiresAt: null,
+    paymentStatus: null,
+    refundDue: false,
     createdAt: '2026-12-22T09:00:00.000Z',
     ...overrides,
   };

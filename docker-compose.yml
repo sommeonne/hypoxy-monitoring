@@ -37,7 +37,7 @@ services:
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     networks: [hypoxy]
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${DB_USER:-hypoxy} -d postgres']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U ${DB_USER:-hypoxy} -d postgres']
       interval: 5s
       timeout: 5s
       retries: 10
@@ -51,6 +51,20 @@ services:
       interval: 5s
       timeout: 5s
       retries: 10
+
+  # Adds the databases that an existing volume does not have yet. The script is safe to repeat.
+  postgres-init:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:-hypoxy_password}
+    command:
+      ['psql', '-h', 'postgres', '-U', '${DB_USER:-hypoxy}', '-d', 'postgres', '-f', '/init.sql']
+    volumes:
+      - ./docker/postgres/init.sql:/init.sql:ro
+    networks: [hypoxy]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   user-service:
     <<: *service
@@ -136,6 +150,42 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
     healthcheck: *health
 
+  payment-service:
+    <<: *service
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: payment-service } }
+    # The stub needs no Stripe account. A real test key comes with the Stripe CLI, later.
+    environment:
+      <<: *env
+      PORT: 3008
+      DB_NAME: payment_db
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+      PAYMENTS_ENABLED: ${PAYMENTS_ENABLED:-true}
+      STRIPE_STUB_URL: http://stripe-stub:12111
+      STUB_WEBHOOK_SECRET: &stub-secret whsec_hypoxy_local_stub
+    healthcheck: *health
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+
+  # Answers like Stripe. The port is for tests on this computer: /v1 and /control.
+  stripe-stub:
+    build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: stripe-stub } }
+    restart: unless-stopped
+    networks: [hypoxy]
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PORT: 12111
+      STUB_PUBLIC_URL: ${FRONTEND_URL:-http://localhost}
+      # Through the gateway, as the real webhooks come.
+      STUB_WEBHOOK_URL: http://api-gateway:3000/api/payments/webhook
+      STUB_WEBHOOK_SECRET: *stub-secret
+    ports:
+      - '127.0.0.1:${STUB_PORT:-12111}:12111'
+    volumes:
+      - stub_data:/data
+    healthcheck: *health
+
   api-gateway:
     <<: *service
     build: { context: ., dockerfile: docker/service.Dockerfile, args: { SERVICE: api-gateway } }
@@ -146,7 +196,7 @@ services:
       FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
     # Local only: lets `npm run dev:frontend` (Vite) reach the gateway.
     ports:
-      - '127.0.0.1:3000:3000'
+      - '127.0.0.1:${GATEWAY_PORT:-3000}:3000'
     healthcheck: *health
 
   frontend:
@@ -156,6 +206,8 @@ services:
     depends_on:
       api-gateway:
         condition: service_healthy
+      stripe-stub:
+        condition: service_healthy
     ports:
       - '${HTTP_PORT:-80}:80'
 
@@ -164,3 +216,4 @@ networks:
 
 volumes:
   postgres_data:
+  stub_data:

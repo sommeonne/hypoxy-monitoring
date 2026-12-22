@@ -53,7 +53,7 @@ export class ProxyService {
     const token = bearerToken(req.headers.authorization);
     for (const header of TRUSTED_HEADERS) Reflect.deleteProperty(req.headers, header);
 
-    if (isPublicPath(path)) {
+    if (isPublicPath(path, req.method)) {
       req.headers[INTERNAL_TOKEN_HEADER] = internalToken();
     } else {
       const verified = this.tokens.verify(token);

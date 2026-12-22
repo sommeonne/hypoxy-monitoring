@@ -1,6 +1,7 @@
 # Booking and payments
 
-Status: approved by the owner on 2026-12-22.
+Status: booking approved by the owner on 2026-12-22 and built. Payments revised the same day
+(scope A, "realistic core"), and approved by the owner on 2026-12-22.
 
 ## Intent
 
@@ -12,8 +13,10 @@ third-party payment provider: redirects, webhooks, declines, late and repeated e
 - A complete booking flow for the patient, the doctor and the administrator.
 - A real Stripe test-mode integration, and a stub that can cause each failure on demand.
 - A demo that works for everybody without a Stripe account.
+- Automated tests at each layer of a third-party integration, including checks that the stub still
+  behaves like Stripe.
 
-**Non-goals:** real money, saved cards, invoices, packages of sessions, booking emails,
+**Non-goals:** real money, partial refunds started by the app, dispute evidence, load tests, saved cards, invoices, packages of sessions, booking emails,
 moving a booking (cancel and book again), a different price or slot length per doctor,
 splitting the working day.
 
@@ -99,41 +102,97 @@ A confirmed booking whose slot has passed shows as "Missed". This is computed, n
 It creates the Checkout Session, receives webhooks, tells session-service the result, and makes
 the refunds. session-service decides whether a refund is due.
 
-**Payment states:** `open`, `paid`, `expired`, `refund_pending`, `refunded`, `refund_failed`.
-An "expired" event never overwrites "paid".
+### Scope of the revision
+
+| Option | Trade-off |
+|---|---|
+| A. Realistic core (chosen by the owner) | failed refunds, disputes, dashboard refunds, history, daily comparison, contract tests |
+| B. A, plus partial refunds and dispute evidence | more money calculations and screens, and it changes the "full refund or none" rule. A possible later step |
+| C. The first design with small corrections | fastest, but no practice with disputes, failed refunds or contract tests |
+
+### States
+
+**Payment:** `open`, `paid`, `expired`, `refund_pending`, `refunded`, `refund_failed`.
+
+- An "expired" event never overwrites "paid".
+- `refunded` can become `refund_failed`: a bank can return a refund after it looked successful.
+- Order comes from the state read from Stripe, never from the `created` time of an event.
+
+**Dispute**, a separate field, because a payment in any paid or refunded state can be disputed:
+
+| Our value | Stripe status | Refund by the app |
+|---|---|---|
+| `none` | no dispute | allowed |
+| `inquiry` | `warning_*` | allowed: a full refund can resolve an inquiry |
+| `open` | `needs_response`, `under_review` | waits, and Retry is blocked |
+| `won` | `won` | allowed |
+| `lost` | `lost`, `prevented` | never: the patient already has the money |
+
+An unknown status counts as `open` and is logged. A later change, such as an appeal, is read again
+from Stripe. When a dispute is `lost`, a waiting or failed refund is dropped, the payment goes back
+to `paid`, and the patient sees "Returned by your bank". A cancellation after that starts no refund.
+
+### Steps
 
 | Step | How | On failure or repeat |
 |---|---|---|
-| Pay | session-service commits the hold, then calls payment-service | one payment per booking, with an idempotency key. If no page comes back, also after a timeout, the hold is released and the patient books again. "Continue payment" opens the page that was created |
-| Result | webhook, stored with an outbox row in one transaction, answered 200, then sent to session-service on `/internal` | retried until session-service answers; an event id is processed once |
+| Pay | session-service commits the hold, then calls payment-service. payment-service saves the payment and the exact request (with its expiry time), then calls Stripe | one payment per booking, with an idempotency key. A timeout is retried with the same key and request for at most 30 seconds, because the page must live at least 30 minutes. After that, or after a 5xx answer, there is no page for the patient: the hold is released and the patient books again. A job looks for the page by the payment id in its metadata and expires it. "Continue payment" opens the page that was created |
+| Result | the webhook checks the signature, stores the event and answers 200. A worker reads the current Checkout Session from Stripe, then changes the payment and adds an outbox row in one transaction. The outbox goes to session-service on `/internal` | both the worker and the outbox retry. An event id is processed once, and a repeated change does nothing |
+| Return page | asks payment-service, which reads the Checkout Session from Stripe and applies it with the same code as the worker | the webhook and the return page can run at the same time: the booking is confirmed once |
+| Mismatch | the amount or currency differs from our record, for a session that is ours | the booking is not confirmed and the hold is released. The amount that was paid is refunded automatically, and the administrator sees the payment marked "needs review". The mark is a flag, not a state, and the administrator can clear it |
 | Late payment | session-service answers "rejected" and stores that answer | payment-service refunds; a repeat gets the same answer |
 | Decline | the patient tries again on the provider's page | the hold does not change |
 | Hold ends | a timer in session-service; the provider's page expires at about the same time | repeat does nothing |
 | Cancel a hold | release the slot, expire the page | a payment that wins the race is refunded as late |
-| Refund | session-service commits the cancellation, then a job calls payment-service until it answers | one full refund per payment; look for an existing refund before a retry. When the provider refuses it, the state is `refund_failed` and the administrator can retry |
-| Lost webhook | a job asks the provider about payments still open after expiry | |
+| Refund | session-service commits the cancellation, then a job calls payment-service until it answers. The amount is what is not refunded yet. The state is `refunded` only when Stripe reports `succeeded`; until then it is `refund_pending` | a timeout is retried with the same idempotency key. After a 5xx answer, or when the key is older than 23 hours, the job first reads the refunds of the payment from Stripe, and uses a new key only when there is none: Stripe repeats a stored 500 for the same key. When the refund fails or is refused, also later, the state is `refund_failed`, and a retry by the administrator is a new refund with a new key |
+| Refund in the Stripe dashboard | the webhook updates the refunded amount. A full one sets `refunded`; a partial one leaves `paid` | the booking does not change |
+| Dispute opens | the dispute is stored and the administrator sees it. The booking does not change | a refund that is due waits, because the patient could get the money twice |
+| Dispute closes | `won`: a waiting refund continues. `lost`: see States | repeat does nothing |
+| Lost webhook | a job asks the provider about payments still open after expiry, and about refunds and disputes still open after one hour. Once a day it also reads the refunds that succeeded in the last 30 days, because a bank can return one that late | |
 
 Stripe needs at least 30 minutes for a page, so the page gets 31 and the hold ends 2 minutes later.
 
-A refund that somebody starts in the Stripe dashboard is outside the app: it is logged, and the
-booking does not change.
+**Checkout Session:** `mode: payment`, hosted page, inline price, `allowed_payment_method_types`
+with `card` only (Stripe removed `payment_method_types` here in API version 2026-09-30), Adaptive
+Pricing off so the patient always pays the EUR amount, and the payment id and the
+installation id in the metadata of the session and of its PaymentIntent. The API version is pinned.
+
+**Installation id:** a random id, made once and kept in `payment_db`. Several installations and the
+nightly run can use one sandbox. Events and objects with another id, or with none, are ignored.
+
+**Webhook events:** `checkout.session.completed`, `checkout.session.expired`, `refund.created`,
+`refund.updated`, `refund.failed`, `charge.dispute.created`, `charge.dispute.closed`. A completed
+session counts as paid only when its `payment_status` is `paid`. Events that are not ours are
+stored as ignored.
 
 **Webhook route:** `POST /api/payments/webhook`. The gateway makes this one path public, for POST
 only. payment-service checks the signature on the raw body.
+
+**History:** each change of a payment adds one row that is never edited: old and new state, cause
+(patient, doctor, administrator, webhook, return page, job), Stripe id, time.
+
+**Daily comparison:** a job compares the payments, refunds and disputes of the last three days with
+the provider and stores each difference: missing here (it has our installation id, but we
+do not know it), missing there, or a different amount or state. It changes nothing. The administrator can also run it.
 
 **Provider choice at start-up**
 
 | Key | Demo mode | Result |
 |---|---|---|
-| `sk_test_` | any | Stripe |
+| `sk_test_` or `rk_test_` (restricted) | any | Stripe |
 | none | on | the stub |
 | none | off | no online payment: a booking is confirmed at once, and the page says so |
 | any other | any | the service refuses to start |
 
 Events with `livemode: true` are refused too.
 
-**Keys:** `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in `.env`, never in git. A Compose
-profile runs the Stripe CLI, which forwards webhooks and supplies the webhook secret.
+Each payment stores its provider and account. The jobs handle only payments of the provider that is
+active. After a change of the provider, the other payments keep their state, a refund that is due
+waits, and the administrator sees "provider not connected".
+
+**Keys:** `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` in `.env`, never in git, logs or an
+answer to the browser. A Compose profile runs the Stripe CLI, which forwards webhooks and supplies
+the webhook secret.
 
 ## The stub
 
@@ -142,15 +201,21 @@ payment-service uses the same Stripe SDK for both; only the host differs.
 
 - A payment page with "Pay" and "Decline", clearly marked as a demo, reached through nginx.
 - It signs its webhooks as Stripe does.
+- It refuses a repeated idempotency key with a different request, and repeats a stored 500 for the
+  same key, as Stripe does.
+- Its data survives a restart, so the public demo keeps its open pages and refunds.
+- It knows the few Stripe test payment methods that the contract tests use.
 - A control API, bound to localhost only, lets a test repeat, delay, drop or reorder an event,
-  and make the next API call fail or time out.
+  make the next API call fail or time out, make a refund stay pending or fail later, open and close
+  a dispute, refund as if from the dashboard, and return a wrong amount.
 
 ## Screens
 
 - **Patient:** a "Book" page and a "My bookings" list with Pay, Continue payment and Cancel. The
   cancel dialog says before the click whether there is a refund. The return page waits for the
   confirmed state, because the redirect can arrive before the webhook. A cancelled booking shows
-  "Refund in progress" until the refund is done, also while a failed one waits for a retry.
+  "Refund in progress" until the refund is done, also while a failed one waits for a retry. An
+  expired booking with a late payment shows the same.
 
 ```
 Book a session with Olena Kovalenko
@@ -164,20 +229,43 @@ Book a session with Olena Kovalenko
   blocked days. The patient page keeps "Start session"; it uses that patient's booking that can
   start now, or explains why there is none.
 - **Administrator:** a "Booking" sub-tab in Settings with the slot length and the price, and a
-  "Bookings" page with the payment state, Cancel, and Retry for a failed refund.
+  "Bookings" page with the payment state, the dispute, "needs review", the payment history, Cancel,
+  and Retry for a failed refund. The same page lists the differences of the daily comparison.
 - Times show in the clinic time zone, and the page names it.
 
 ## Tests
 
-- Unit: slots (both daylight-saving days, changed slot length), the 24-hour limit, each state
-  change, out-of-order events, signature checks.
-- API end-to-end: two patients for one slot, repeated, late, dropped and forged events, refunds,
-  and access for each role.
-- UI end-to-end: book and pay, decline then pay, cancel with and without a refund.
+The owner writes all tests for payments, after the build (decided 2026-12-22). The build delivers what
+they need: the stub, its control API and stable test ids. The table is the target.
+
+Stripe protects its Checkout page against automated tests, so no automated test opens it.
+
+| Layer | When | Checks |
+|---|---|---|
+| Unit | each PR | slots (both daylight-saving days, changed slot length), the 24-hour limit, each state change, signature checks |
+| API, with the stub | each PR | two patients for one slot; repeated, late, dropped, reordered and forged events; timeouts and retries; amount mismatch; refunds that wait or fail later; dashboard refunds; disputes; the daily comparison; access for each role |
+| UI, with the stub | each PR | book and pay, decline then pay, cancel with and without a refund, retry of a failed refund |
+| Contract | each PR on the stub; nightly and by hand on the Stripe sandbox | the same checks on both, so a stub that differs from Stripe is found: create, read and expire a session, idempotency, payment, refund, failed refund, dispute, and the shape and signature of events |
+| By hand | before a release | the real Checkout page, 3-D Secure, a decline, and that an app refund shows in the dashboard |
+
+- The contract checks pay with Stripe test payment methods through the API (`pm_card_visa`,
+  `pm_card_visa_chargeDeclined`, `pm_card_pendingRefund`, `pm_card_refundFail`,
+  `pm_card_createDispute`). A paid Checkout Session comes from `stripe trigger` in the Stripe CLI.
+- A new charge is not yet in the available balance of the sandbox, so a normal refund can stay
+  pending. The successful refund check uses `pm_card_bypassPending`.
+- The nightly run uses a GitHub secret with a sandbox key. Pull requests never get the key. It
+  makes few calls, one after the other, because the sandbox has strict rate limits. It waits
+  for slow results by polling with a time limit, never with a fixed sleep.
 - Tests need their own doctors and patients. In demo mode only, `POST /api/auth/demo` also accepts
   the email of an existing account. This also closes GAP-01 in `tests/KNOWN_ISSUES.md`.
-- By hand with a real test key: the Stripe page, 3-D Secure, a decline, and that an app refund
-  shows in the dashboard.
+
+## Calls made while writing, not by the owner
+
+- An amount mismatch is refunded automatically and marked for review.
+- An inquiry does not block a refund; an open dispute does.
+- Restricted keys are accepted, because real projects use the smallest permissions.
+- Payments stay with the provider that took them.
+- One sandbox can be shared, separated by an installation id.
 
 ## Left to the builder
 
@@ -190,4 +278,6 @@ the lists of services in Compose, the Dockerfile and `package.json` need the new
 0. Separate fix: a session cannot start for a deleted patient.
 1. Booking without online payment: a booking is confirmed at once.
 2. payment-service and the stub, then holds, refunds and the lost-webhook job.
-3. Stripe test mode with the owner's key, tested by hand.
+3. Failed refunds, dashboard refunds, disputes, the payment history and the daily comparison.
+4. The Stripe sandbox with the owner's key: the Compose profile and the checks by hand. The contract
+   tests and the nightly run belong to the owner's test work.

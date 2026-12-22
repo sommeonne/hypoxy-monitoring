@@ -6,7 +6,7 @@ import {
   Index,
   PrimaryGeneratedColumn,
 } from 'typeorm';
-import { BookingStatus, CancelledBy, type BookingDto } from '@hypoxy/contracts';
+import { BookingStatus, CancelledBy, PaymentStatus, type BookingDto } from '@hypoxy/contracts';
 
 /**
  * The exclusion constraint makes double booking impossible, also when two patients book at
@@ -48,6 +48,29 @@ export class Booking {
   @Column({ type: 'uuid', nullable: true })
   sessionId!: string | null;
 
+  /** Only for a booking that waited for a payment. */
+  @Column({ type: 'timestamptz', nullable: true })
+  holdExpiresAt!: Date | null;
+
+  /** The last state that payment-service reported. */
+  @Column({ type: 'enum', enum: Object.values(PaymentStatus), nullable: true })
+  paymentStatus!: PaymentStatus | null;
+
+  /** The first answer to "paid". A repeated message must get the same one. */
+  @Column({ type: 'boolean', nullable: true })
+  paymentAccepted!: boolean | null;
+
+  /** A payment page may still be open. It must close when the hold ends. */
+  @Column({ type: 'boolean', default: false })
+  pageOpen!: boolean;
+
+  @Column({ type: 'boolean', default: false })
+  refundDue!: boolean;
+
+  /** When payment-service took the refund over. */
+  @Column({ type: 'timestamptz', nullable: true })
+  refundRequestedAt!: Date | null;
+
   @CreateDateColumn({ type: 'timestamptz' })
   createdAt!: Date;
 }
@@ -63,6 +86,9 @@ export function toBookingDto(booking: Booking): BookingDto {
     status: booking.status,
     cancelledBy: booking.cancelledBy,
     sessionId: booking.sessionId,
+    holdExpiresAt: booking.holdExpiresAt?.toISOString() ?? null,
+    paymentStatus: booking.paymentStatus,
+    refundDue: booking.refundDue,
     createdAt: booking.createdAt.toISOString(),
   };
 }

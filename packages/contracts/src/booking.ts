@@ -1,3 +1,4 @@
+import type { PaymentStatus } from './payment';
 import type { IsoDateString } from './users';
 
 export const BookingStatus = {
@@ -55,6 +56,12 @@ export interface BookingDto {
   status: BookingStatus;
   cancelledBy: CancelledBy | null;
   sessionId: string | null;
+  /** When an unpaid booking gives its time back. Null when it never waited for a payment. */
+  holdExpiresAt: IsoDateString | null;
+  /** Null when the booking has no online payment. */
+  paymentStatus: PaymentStatus | null;
+  /** The cancellation gives the money back. The refund itself can still be on its way. */
+  refundDue: boolean;
   createdAt: IsoDateString;
 }
 
@@ -63,6 +70,11 @@ export interface CreateBookingInput {
   startsAt: IsoDateString;
   endsAt: IsoDateString;
   priceCents: number;
+}
+
+/** The status that the user saw. A payment in another tab can change what a cancellation costs. */
+export interface CancelBookingInput {
+  status?: BookingStatus;
 }
 
 export interface BookingSettingsInput {

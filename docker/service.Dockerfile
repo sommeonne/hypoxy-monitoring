@@ -15,6 +15,8 @@ COPY services/device-service/package.json services/device-service/
 COPY services/analysis-service/package.json services/analysis-service/
 COPY services/alert-service/package.json services/alert-service/
 COPY services/report-service/package.json services/report-service/
+COPY services/payment-service/package.json services/payment-service/
+COPY services/stripe-stub/package.json services/stripe-stub/
 COPY services/api-gateway/package.json services/api-gateway/
 COPY frontend/package.json frontend/
 
@@ -36,6 +38,8 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY --from=build /app/packages/contracts/dist packages/contracts/dist
 COPY --from=build /app/packages/nest-common/dist packages/nest-common/dist
 COPY --from=build /app/services/${SERVICE}/dist services/${SERVICE}/dist
+# A named volume on /data takes this owner. Only the Stripe stub uses it.
+RUN mkdir -p /data && chown node:node /data
 WORKDIR /app/services/${SERVICE}
 USER node
 CMD ["node", "dist/main.js"]

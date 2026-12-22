@@ -8,6 +8,7 @@ export const SERVICE_URL_DEFAULTS = {
   ALERT_SERVICE_URL: 'http://alert-service:3004',
   SESSION_SERVICE_URL: 'http://session-service:3005',
   REPORT_SERVICE_URL: 'http://report-service:3006',
+  PAYMENT_SERVICE_URL: 'http://payment-service:3008',
 } as const;
 
 export type ServiceUrlKey = keyof typeof SERVICE_URL_DEFAULTS;

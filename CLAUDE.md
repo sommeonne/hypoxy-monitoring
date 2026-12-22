@@ -1,10 +1,10 @@
 # Hypoxy Monitor
 
-Real-time monitoring of interval hypoxic training sessions: eight NestJS 11 services behind an
+Real-time monitoring of interval hypoxic training sessions: nine NestJS 11 services behind an
 API gateway, Redis pub/sub and streams, PostgreSQL (one database per service), and a React 19
 app for administrators, doctors and patients. An npm workspaces monorepo, TypeScript strict.
 
-`README.md` has the product description, the architecture diagram and the configuration.
+`README.md` has a short product description. `.env.example` has the configuration.
 This file has the rules for changing the code.
 
 ## Commands
@@ -20,6 +20,7 @@ npm test -w @hypoxy/user-service -- users.service   # one workspace, one test fi
 docker compose up --build -d         # the whole stack on http://localhost (demo mode)
 npm run dev:frontend                 # Vite on :5173 against that stack
 npm run e2e                          # Playwright against the running stack (not part of check)
+                                     # start that stack with PAYMENTS_ENABLED=false
 ```
 
 `npm run check` does not need Docker. `npm run e2e` does: see `tests/CLAUDE.md`.
@@ -34,6 +35,8 @@ npm run e2e                          # Playwright against the running stack (not
 | `services/user-service` | Accounts, sign-in (Google, demo), specializations |
 | `services/patient-service` | Patients (encrypted personal data), patient groups |
 | `services/session-service` | Sessions: start, end, notes, statistics. Working hours, blocked days and bookings (`src/scheduling`) |
+| `services/payment-service` | Payments and refunds: the payment page, webhooks, the outbox, recovery of lost events |
+| `services/stripe-stub` | A local stand-in for the Stripe API, with a payment page and a control API for tests. Never for production |
 | `services/device-service` | Readings from the device |
 | `services/analysis-service`, `alert-service`, `report-service` | Critical values and conclusions; alerts; PDF, Excel and email |
 | `frontend` | React 19, React Router 7, TanStack Query, Tailwind 4, Base UI, React Hook Form + Zod; `nginx.conf` |
@@ -70,6 +73,26 @@ the typed service client and `/internal` routes, or through Redis.
   check in the code.
 - Inside a transaction pass its `manager` on. A second connection there empties the pool under load.
 - Store UTC. Show and calculate slots in the clinic's time zone (`CLINIC_TIME_ZONE`).
+
+## Payments
+
+- `session-service` decides: whether a payment is accepted, and whether money goes back.
+  `payment-service` moves the money. Nobody else calls the provider.
+- A booking is `held` until it is paid. The return page and its address prove nothing: only the
+  state read from the provider confirms a booking.
+- A webhook is a hint. Store the event, answer 200, then read the object from the provider and
+  apply it. Events come twice, late, in the wrong order, or not at all.
+- No provider call and no service call inside a database transaction. A message to
+  `session-service` goes through the outbox, in the same transaction as the change.
+- A timeout or a 5xx is not a "no". Repeat with the same idempotency key. Look at what the
+  provider has before you use a new key.
+- Money that arrives for a booking that is over goes back in full. So does a wrong amount.
+- Refund rule: 24 hours or more before the visit, or when the clinic cancels (`isRefundable`).
+- Send the provider no names, contacts or medical data. Put only our ids in the metadata.
+- Demo mode uses the stub. `PAYMENTS_ENABLED=false` turns online payment off, and a booking is
+  then confirmed at once. Compose passes no Stripe key yet.
+- The control API of the stub (`http://127.0.0.1:12111/control`) pays, declines, holds, drops and
+  repeats events, and fails the next call. It is open on this computer only.
 
 ## Type safety
 

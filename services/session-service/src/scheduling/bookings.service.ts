@@ -8,6 +8,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import {
   In,
+  LessThanOrEqual,
   MoreThan,
   QueryFailedError,
   Repository,
@@ -18,8 +19,11 @@ import {
   BLOCKING_BOOKING_STATUSES,
   BookingStatus,
   CancelledBy,
+  HOLD_MS,
+  PaymentStatus,
   Role,
   SessionStatus,
+  isRefundable,
   type CountDto,
   type CreateBookingInput,
   type DaySlotsDto,
@@ -61,9 +65,10 @@ export class BookingsService {
     return this.slotsOf(doctorId);
   }
 
-  async create(patient: AuthUser, input: CreateBookingInput): Promise<Booking> {
+  /** With `hold`, the time is only kept until the patient has paid. */
+  async create(patient: AuthUser, input: CreateBookingInput, hold = false): Promise<Booking> {
     const { id: patientId, doctorId } = await this.fetchPatient(patient);
-    return this.book({ patientId, doctorId }, new Date(input.startsAt).toISOString(), input);
+    return this.book({ patientId, doctorId }, new Date(input.startsAt).toISOString(), input, hold);
   }
 
   /**
@@ -74,10 +79,12 @@ export class BookingsService {
     { patientId, doctorId }: Pick<Booking, 'patientId' | 'doctorId'>,
     startsAt: string,
     seen?: Pick<CreateBookingInput, 'endsAt' | 'priceCents'>,
+    hold = false,
   ): Promise<Booking> {
     try {
       return await this.repo.manager.transaction(async (manager) => {
         await lockDoctorCalendar(manager, doctorId);
+        await releaseOldHolds(manager, doctorId);
         await this.assertNoOpenVisit(manager, patientId, doctorId);
         const repo = manager.getRepository(Booking);
         const { priceCents } = await this.scheduleService.settings(manager);
@@ -102,9 +109,15 @@ export class BookingsService {
             startsAt: new Date(slot.startsAt),
             endsAt: new Date(slot.endsAt),
             priceCents,
-            status: BookingStatus.Confirmed,
+            status: hold ? BookingStatus.Held : BookingStatus.Confirmed,
             cancelledBy: null,
             sessionId: null,
+            holdExpiresAt: hold ? new Date(Date.now() + HOLD_MS) : null,
+            paymentStatus: hold ? PaymentStatus.Open : null,
+            paymentAccepted: null,
+            pageOpen: hold,
+            refundDue: false,
+            refundRequestedAt: null,
           }),
         );
       });
@@ -143,7 +156,7 @@ export class BookingsService {
     return this.repo.find({ where: ownedBy(user), order: { startsAt: 'DESC' } });
   }
 
-  async cancel(id: string, user: AuthUser): Promise<Booking> {
+  async cancel(id: string, user: AuthUser, seen?: BookingStatus): Promise<Booking> {
     return this.repo.manager.transaction(async (manager) => {
       const repo = manager.getRepository(Booking);
       // The lock lets either this cancellation or a session start win, never both.
@@ -152,12 +165,22 @@ export class BookingsService {
       if (booking.status !== BookingStatus.Held && booking.status !== BookingStatus.Confirmed) {
         throw new ConflictException('This booking can no longer be cancelled');
       }
+      if (seen && seen !== booking.status) {
+        throw new ConflictException(
+          'This booking has changed. Look at it again before you cancel.',
+        );
+      }
       const deadline = user.role === Role.Patient ? booking.startsAt : booking.endsAt;
       if (Date.now() >= deadline.getTime()) {
         throw new ConflictException('It is too late to cancel this booking');
       }
+      const cancelledBy = user.role === Role.Service ? CancelledBy.Admin : CANCELLER[user.role];
+      // A payment that arrives for a cancelled hold is refunded by payment-service.
+      booking.refundDue =
+        booking.paymentStatus === PaymentStatus.Paid &&
+        isRefundable(booking.startsAt.toISOString(), cancelledBy);
       booking.status = BookingStatus.Cancelled;
-      booking.cancelledBy = user.role === Role.Service ? CancelledBy.Admin : CANCELLER[user.role];
+      booking.cancelledBy = cancelledBy;
       return repo.save(booking);
     });
   }
@@ -195,6 +218,16 @@ export class BookingsService {
       user,
     );
   }
+}
+
+/** A hold that ended gives its time back now, not when the job comes by. */
+async function releaseOldHolds(manager: EntityManager, doctorId: string): Promise<void> {
+  await manager
+    .getRepository(Booking)
+    .update(
+      { doctorId, status: BookingStatus.Held, holdExpiresAt: LessThanOrEqual(new Date()) },
+      { status: BookingStatus.Expired },
+    );
 }
 
 /** The bookings a user may see. An administrator sees all. */
