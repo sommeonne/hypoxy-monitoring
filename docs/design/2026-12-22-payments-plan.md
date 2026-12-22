@@ -165,7 +165,7 @@ class Poller { constructor(name: string, everyMs: number, run: () => Promise<voi
 
 **Files:** create `services/payment-service/src/recovery/recovery.job.ts`
 
-- [ ] Every minute: payments still `open` 3 minutes after `expiresAt` call `syncSession`. Refunds still pending after one hour, checked at most once an hour, call `syncRefund`.
+- [ ] Every minute: payments still `open` 30 seconds after `expiresAt` call `syncSession`, so a paid booking is found before its hold ends. Refunds still pending after one hour, checked at most once an hour, call `syncRefund`.
 - [ ] Every minute: a payment without `sessionId` lists the provider's sessions created from 1 minute before to 5 minutes after it, matches the metadata, stores the id, and expires the session if it is open, or applies it if it is paid. It stops looking 1 hour after `expiresAt`.
 - [ ] Once a day: refunds that succeeded in the last 30 days call `syncRefund`.
 - [ ] Only payments with the active provider and account are handled.

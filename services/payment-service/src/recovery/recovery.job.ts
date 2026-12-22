@@ -12,8 +12,11 @@ import { RefundsService } from '../refunds/refunds.service';
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
-/** The webhook had time to arrive. */
-const OPEN_TOO_LONG = 3 * MINUTE;
+/**
+ * After the page has closed, but before the hold ends (`PAGE_MS`, `HOLD_MS`). Later than that, a
+ * patient whose webhook was lost would lose the visit and get a refund.
+ */
+const OPEN_TOO_LONG = MINUTE / 2;
 const LOOK_FOR_SESSION = HOUR;
 /** A bank can return a refund about this long after it succeeded. */
 const LATE_FAILURE = 30 * DAY;
