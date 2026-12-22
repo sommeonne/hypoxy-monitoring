@@ -71,8 +71,8 @@ export class BookingPaymentsService {
     }
   }
 
-  async cancel(id: string, user: AuthUser): Promise<Booking> {
-    const booking = await this.bookings.cancel(id, user);
+  async cancel(id: string, user: AuthUser, seen?: BookingStatus): Promise<Booking> {
+    const booking = await this.bookings.cancel(id, user, seen);
     // The answer does not wait for the provider's success: the job repeats what fails here.
     await this.settle(booking);
     return this.repo.findOneByOrFail({ id });

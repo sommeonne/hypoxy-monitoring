@@ -72,6 +72,11 @@ export interface CreateBookingInput {
   priceCents: number;
 }
 
+/** The status that the user saw. A payment in another tab can change what a cancellation costs. */
+export interface CancelBookingInput {
+  status?: BookingStatus;
+}
+
 export interface BookingSettingsInput {
   slotMinutes: SlotMinutes;
   priceCents: number;

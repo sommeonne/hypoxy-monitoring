@@ -156,7 +156,7 @@ export class BookingsService {
     return this.repo.find({ where: ownedBy(user), order: { startsAt: 'DESC' } });
   }
 
-  async cancel(id: string, user: AuthUser): Promise<Booking> {
+  async cancel(id: string, user: AuthUser, seen?: BookingStatus): Promise<Booking> {
     return this.repo.manager.transaction(async (manager) => {
       const repo = manager.getRepository(Booking);
       // The lock lets either this cancellation or a session start win, never both.
@@ -164,6 +164,11 @@ export class BookingsService {
       if (!booking || !canSee(booking, user)) throw new NotFoundException('Booking not found');
       if (booking.status !== BookingStatus.Held && booking.status !== BookingStatus.Confirmed) {
         throw new ConflictException('This booking can no longer be cancelled');
+      }
+      if (seen && seen !== booking.status) {
+        throw new ConflictException(
+          'This booking has changed. Look at it again before you cancel.',
+        );
       }
       const deadline = user.role === Role.Patient ? booking.startsAt : booking.endsAt;
       if (Date.now() >= deadline.getTime()) {

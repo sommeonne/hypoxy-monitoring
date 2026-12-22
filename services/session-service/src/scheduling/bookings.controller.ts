@@ -11,7 +11,7 @@ import { CurrentUser, Roles, type AuthUser } from '@hypoxy/nest-common';
 import { BookingPaymentsService } from './booking-payments.service';
 import { toBookingDto } from './booking.entity';
 import { BookingsService } from './bookings.service';
-import { CreateBookingDto } from './dto/booking.dto';
+import { CancelBookingDto, CreateBookingDto } from './dto/booking.dto';
 import { BookingSettingsBody } from './dto/schedule.dto';
 import { ScheduleService } from './schedule.service';
 
@@ -62,8 +62,9 @@ export class BookingsController {
   async cancel(
     @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: AuthUser,
+    @Body() body: CancelBookingDto,
   ): Promise<BookingDto> {
-    return toBookingDto(await this.payments.cancel(id, user));
+    return toBookingDto(await this.payments.cancel(id, user, body.status));
   }
 
   /** Where the patient pays for a held booking. */

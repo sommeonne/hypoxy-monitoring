@@ -2,6 +2,7 @@ import type {
   BookingDto,
   BookingSettingsDto,
   BookingSettingsInput,
+  CancelBookingInput,
   CreateBookingInput,
   DaySlotsDto,
   PaymentPageDto,
@@ -19,7 +20,8 @@ export const bookingsApi = {
   /** Own bookings; an administrator gets all of them. */
   list: () => api.get<BookingDto[]>('/bookings'),
   create: (input: CreateBookingInput) => api.post<BookingDto>('/bookings', input),
-  cancel: (id: string) => api.put<BookingDto>(`/bookings/${id}/cancel`),
+  cancel: (id: string, input?: CancelBookingInput) =>
+    api.put<BookingDto>(`/bookings/${id}/cancel`, input),
   /** The provider's page where the patient pays for a held booking. */
   paymentPage: (id: string) => api.get<PaymentPageDto>(`/bookings/${id}/payment-page`),
   /** Asks the provider for the result now. */
