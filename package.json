@@ -17,6 +17,8 @@
     "services/analysis-service",
     "services/alert-service",
     "services/report-service",
+    "services/payment-service",
+    "services/stripe-stub",
     "services/api-gateway",
     "frontend",
     "tests"
