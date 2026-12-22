@@ -13,6 +13,8 @@ const admin: AuthUser = { id: 'admin-1', role: Role.Admin, patientId: null };
 
 const NOW = new Date('2026-12-28T06:00:00Z');
 const SLOT = '2026-12-29T07:00:00.000Z';
+/** What the patient saw when they pressed the button. */
+const OFFER = { startsAt: SLOT, endsAt: '2026-12-29T08:00:00.000Z', priceCents: 4500 };
 const settings: BookingSettingsDto = {
   slotMinutes: 60,
   priceCents: 4500,
@@ -79,7 +81,7 @@ describe('BookingsService', () => {
 
   describe('create', () => {
     it('books with the assigned doctor and copies the price and the end', async () => {
-      await service.create(patient, { startsAt: SLOT });
+      await service.create(patient, OFFER);
       // With the patient's own identity: the internal route also returns deleted patients.
       expect(client.get).toHaveBeenCalledWith(expect.any(String), '/patients/patient-1', patient);
       expect(repo.save).toHaveBeenCalledWith(
@@ -105,7 +107,7 @@ describe('BookingsService', () => {
       ['more than 14 days ahead', '2027-01-12T07:00:00.000Z'],
     ])('refuses a start %s', async (_name, startsAt, now = NOW.toISOString()) => {
       jest.setSystemTime(new Date(now));
-      await expect(service.create(patient, { startsAt })).rejects.toThrow(
+      await expect(service.create(patient, { ...OFFER, startsAt })).rejects.toThrow(
         UnprocessableEntityException,
       );
       expect(repo.save).not.toHaveBeenCalled();
@@ -113,16 +115,26 @@ describe('BookingsService', () => {
 
     it('refuses a taken slot', async () => {
       repo.find.mockResolvedValue([makeBooking({ patientId: 'patient-2' })]);
-      await expect(service.create(patient, { startsAt: SLOT })).rejects.toThrow(
+      await expect(service.create(patient, OFFER)).rejects.toThrow(
         'This time is already taken. Choose another one.',
       );
+    });
+
+    it.each([
+      ['price', { priceCents: 4000 }],
+      ['length', { endsAt: '2026-12-29T07:45:00.000Z' }],
+    ])('refuses when the %s is not what the patient saw', async (_name, seen) => {
+      const booking = service.create(patient, { ...OFFER, ...seen });
+      await expect(booking).rejects.toThrow(ConflictException);
+      await expect(booking).rejects.toThrow('The price or the length has changed');
+      expect(repo.save).not.toHaveBeenCalled();
     });
 
     it('turns the overlap constraint of the database into 409', async () => {
       repo.save.mockRejectedValue(
         new QueryFailedError('INSERT', [], Object.assign(new Error('x'), { code: '23P01' })),
       );
-      await expect(service.create(patient, { startsAt: SLOT })).rejects.toThrow(ConflictException);
+      await expect(service.create(patient, OFFER)).rejects.toThrow(ConflictException);
     });
   });
 

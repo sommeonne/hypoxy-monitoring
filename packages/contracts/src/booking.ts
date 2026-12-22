@@ -58,8 +58,11 @@ export interface BookingDto {
   createdAt: IsoDateString;
 }
 
+/** A free slot and the price, as the patient saw them. The server refuses other values. */
 export interface CreateBookingInput {
   startsAt: IsoDateString;
+  endsAt: IsoDateString;
+  priceCents: number;
 }
 
 export interface BookingSettingsInput {

@@ -1,7 +1,13 @@
 import { BookingStatus, UserRole, type UserDto } from '@hypoxy/contracts';
 import { screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { makeBooking, makeBookingSettings, makePatient, stubFetch } from '@/test/fixtures';
+import {
+  jsonResponse,
+  makeBooking,
+  makeBookingSettings,
+  makePatient,
+  stubFetch,
+} from '@/test/fixtures';
 import { renderRoutes } from '@/test/render';
 import { AdminBookingsPage } from './admin-bookings-page';
 
@@ -38,5 +44,29 @@ describe('AdminBookingsPage', () => {
     expect(within(table).getByRole('button', { name: /^Cancel/ })).toBeInTheDocument();
     const past = screen.getByRole('table', { name: 'Past' });
     expect(within(past).queryByRole('button', { name: /^Cancel/ })).not.toBeInTheDocument();
+  });
+
+  it('does not call a patient deleted when the names cannot be loaded', async () => {
+    stubFetch((_method, path) => {
+      if (path === '/bookings/settings') return makeBookingSettings();
+      if (path === '/bookings') return [makeBooking()];
+      if (path.startsWith('/users')) return [];
+      return jsonResponse({ message: 'The service is unavailable.' }, 502);
+    });
+    renderRoutes([{ path: '/', element: <AdminBookingsPage /> }]);
+    const table = await screen.findByRole('table', { name: 'Upcoming' });
+    expect(await within(table).findByText('Name not available')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load the patient names');
+    expect(screen.queryByText('Deleted patient')).not.toBeInTheDocument();
+  });
+
+  it('names a patient deleted only when the current list does not have them', async () => {
+    stubFetch((_method, path) => {
+      if (path === '/bookings/settings') return makeBookingSettings();
+      if (path === '/bookings') return [makeBooking({ status: BookingStatus.Used })];
+      return [];
+    });
+    renderRoutes([{ path: '/', element: <AdminBookingsPage /> }]);
+    expect((await screen.findAllByText('Deleted patient'))[0]).toBeInTheDocument();
   });
 });

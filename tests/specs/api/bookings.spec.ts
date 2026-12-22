@@ -20,11 +20,11 @@ test.describe('booking a time', () => {
   test('two patients who book one time at once: one gets it, the other is refused', async ({
     clinic,
   }) => {
-    const { startsAt } = await clinic.freeSlot();
+    const offer = await clinic.freeSlot();
 
     const results = await Promise.all([
-      clinic.patient.api.bookings.create({ startsAt }),
-      clinic.otherPatient.api.bookings.create({ startsAt }),
+      clinic.patient.api.bookings.create(offer),
+      clinic.otherPatient.api.bookings.create(offer),
     ]);
 
     expect(results.map((result) => result.status).sort()).toEqual([201, 409]);
@@ -52,13 +52,31 @@ test.describe('booking a time', () => {
   });
 
   test('a time outside the working hours is refused', async ({ clinic }) => {
-    const { startsAt } = await clinic.freeSlot();
-    const shifted = new Date(Date.parse(startsAt) + 60_000).toISOString();
+    const offer = await clinic.freeSlot();
+    const shifted = new Date(Date.parse(offer.startsAt) + 60_000).toISOString();
 
-    const result = await clinic.patient.api.bookings.create({ startsAt: shifted });
+    const result = await clinic.patient.api.bookings.create({ ...offer, startsAt: shifted });
 
     expect(result.status).toBe(422);
     expect(errorMessage(result.json)).toBe('The doctor has no slot at this time');
+  });
+
+  test('a price that is not the current one is refused, and nothing is booked', async ({
+    clinic,
+  }) => {
+    const offer = await clinic.freeSlot();
+
+    const result = await clinic.patient.api.bookings.create({
+      ...offer,
+      priceCents: offer.priceCents - 1,
+    });
+
+    expect(result.status).toBe(409);
+    expect(errorMessage(result.json)).toBe(
+      'The price or the length has changed. Check the new details and book again.',
+    );
+    const mine = bookingsSchema.parse((await clinic.patient.api.bookings.list()).json);
+    expect(mine.map((booking) => booking.startsAt)).not.toContain(offer.startsAt);
   });
 
   test('a day with a booking cannot be blocked', async ({ clinic }) => {
@@ -166,12 +184,13 @@ test.describe('who may see and change a booking', () => {
     doctorApi,
     patientApi,
   }) => {
-    const startsAt = new Date().toISOString();
+    const now = new Date().toISOString();
+    const offer = { startsAt: now, endsAt: now, priceCents: 4000 };
     const refused = {
       'admin reads free times': await adminApi.bookings.slots(),
       'doctor reads free times': await doctorApi.bookings.slots(),
-      'admin books': await adminApi.bookings.create({ startsAt }),
-      'doctor books': await doctorApi.bookings.create({ startsAt }),
+      'admin books': await adminApi.bookings.create(offer),
+      'doctor books': await doctorApi.bookings.create(offer),
       'doctor changes the settings':
         await doctorApi.bookings.updateSettings(DEFAULT_BOOKING_SETTINGS),
       'patient changes the settings':

@@ -15,7 +15,7 @@ const slot = (startsAt: string, available: boolean) => ({
 });
 
 describe('DemoScheduleJob', () => {
-  const schedule = { schedule: jest.fn(), replaceHours: jest.fn() };
+  const schedule = { schedule: jest.fn(), replaceHours: jest.fn(), unblockDay: jest.fn() };
   const bookings = { countUpcomingForPatient: jest.fn(), slotsOf: jest.fn(), book: jest.fn() };
   let job: DemoScheduleJob;
 
@@ -45,6 +45,7 @@ describe('DemoScheduleJob', () => {
   });
 
   it('adds daily hours and one booking in the next free slot', async () => {
+    bookings.slotsOf.mockResolvedValueOnce([]);
     await job.onApplicationBootstrap();
     const [id, hours] = schedule.replaceHours.mock.calls[0] as [string, ScheduleDto['hours']];
     expect(id).toBe(doctorId);
@@ -54,14 +55,30 @@ describe('DemoScheduleJob', () => {
     expect(bookings.book).toHaveBeenCalledWith({ patientId, doctorId }, 'free-1');
   });
 
+  it('removes blocked days and short hours that leave no free time', async () => {
+    schedule.schedule.mockResolvedValue({
+      hours: [{ weekday: 1, from: '10:00', to: '10:01' }],
+      blockedDays: ['2026-12-29', '2026-12-30'],
+    });
+    bookings.slotsOf.mockResolvedValueOnce([{ date: 'today', slots: [slot('taken', false)] }]);
+    await job.onApplicationBootstrap();
+    expect(schedule.unblockDay.mock.calls).toEqual([
+      [doctorId, '2026-12-29'],
+      [doctorId, '2026-12-30'],
+    ]);
+    expect(schedule.replaceHours).toHaveBeenCalledTimes(1);
+    expect(bookings.book).toHaveBeenCalledWith({ patientId, doctorId }, 'free-1');
+  });
+
   it('leaves existing hours and bookings alone', async () => {
     schedule.schedule.mockResolvedValue({
       hours: [{ weekday: 1, from: '10:00', to: '12:00' }],
-      blockedDays: [],
+      blockedDays: ['2026-12-29'],
     });
     bookings.countUpcomingForPatient.mockResolvedValue({ count: 1 });
     await job.onApplicationBootstrap();
     expect(schedule.replaceHours).not.toHaveBeenCalled();
+    expect(schedule.unblockDay).not.toHaveBeenCalled();
     expect(bookings.book).not.toHaveBeenCalled();
   });
 
@@ -76,6 +93,7 @@ describe('DemoScheduleJob', () => {
     job = build(false);
     await job.onApplicationBootstrap();
     await jest.advanceTimersByTimeAsync(2 * HOUR);
+    expect(bookings.slotsOf).not.toHaveBeenCalled();
     expect(schedule.schedule).not.toHaveBeenCalled();
   });
 });

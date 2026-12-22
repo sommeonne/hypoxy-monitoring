@@ -49,13 +49,14 @@ test.describe('patient: bookings', () => {
     const { timeZone } = bookingSettingsSchema.parse(
       (await clinic.patient.api.bookings.settings()).json,
     );
-    const { startsAt } = await clinic.freeSlot();
+    const offer = await clinic.freeSlot();
+    const { startsAt } = offer;
     const day = clinicDay(startsAt, timeZone);
     const time = clinicTime(startsAt, timeZone);
     await signInWith(clinic.patient.token);
     await bookPage.open();
     await bookPage.choose(day, time);
-    const faster = await clinic.otherPatient.api.bookings.create({ startsAt });
+    const faster = await clinic.otherPatient.api.bookings.create(offer);
     expect(faster.status).toBe(201);
 
     await bookPage.bookButton.click();

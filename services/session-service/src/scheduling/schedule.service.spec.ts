@@ -92,6 +92,17 @@ describe('ScheduleService', () => {
     expect(where.status.value).toEqual(['held', 'confirmed']);
   });
 
+  it('does not count a booking that has ended, because nobody can cancel it any more', async () => {
+    const { service, bookings } = build();
+    const before = Date.now();
+    await service.blockDay('doctor-1', '2026-12-29');
+    const [{ where }] = bookings.exists.mock.calls[0] as [
+      { where: { endsAt?: { type: string; value: Date } } },
+    ];
+    expect(where.endsAt?.type).toBe('moreThan');
+    expect(where.endsAt?.value.getTime()).toBeGreaterThanOrEqual(before);
+  });
+
   it('blocks a free day; blocking it again is not an error', async () => {
     const { service, days, manager } = build();
     await service.blockDay('doctor-1', '2026-12-29');

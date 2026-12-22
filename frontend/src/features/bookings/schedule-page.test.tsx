@@ -10,7 +10,8 @@ import {
   makeSession,
   stubFetch,
 } from '@/test/fixtures';
-import { renderRoutes } from '@/test/render';
+import { queryKeys } from '@/lib/query-keys';
+import { createTestQueryClient, renderRoutes } from '@/test/render';
 import { SchedulePage } from './schedule-page';
 
 const routes = [
@@ -58,6 +59,17 @@ describe('SchedulePage', () => {
       expect(router.state.location.pathname).toBe('/sessions/session-9');
     });
     expect(sent[0]).toMatchObject({ path: '/sessions', body: { bookingId: 'booking-1' } });
+  });
+
+  it('loads the patients again for a booking of a patient it does not know', async () => {
+    stub();
+    const queryClient = createTestQueryClient();
+    queryClient.setDefaultOptions({ queries: { retry: false, staleTime: Infinity } });
+    queryClient.setQueryData(queryKeys.patients({}), [], { updatedAt: Date.now() - 60_000 });
+    renderRoutes(routes, { initialPath: '/schedule', queryClient });
+    const upcoming = await screen.findByRole('region', { name: 'Upcoming bookings' });
+    expect((await within(upcoming).findAllByText('Taras Melnyk'))[0]).toBeInTheDocument();
+    expect(within(upcoming).getAllByRole('button', { name: 'Start session' })[0]).toBeEnabled();
   });
 
   it('refuses hours that end before they start', async () => {

@@ -1,5 +1,5 @@
 import type { DaySlotsDto } from '@hypoxy/contracts';
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { jsonResponse, makeBooking, makeBookingSettings, stubFetch } from '@/test/fixtures';
@@ -30,9 +30,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function stub(slots: () => DaySlotsDto[], create: () => unknown = () => makeBooking()) {
+function stub(
+  slots: () => DaySlotsDto[],
+  create: () => unknown = () => makeBooking(),
+  priceCents: () => number = () => 4000,
+) {
   return stubFetch((method, path) => {
-    if (path === '/bookings/settings') return makeBookingSettings();
+    if (path === '/bookings/settings') return makeBookingSettings({ priceCents: priceCents() });
     if (path === '/bookings/slots') return slots();
     if (method === 'POST' && path === '/bookings') return create();
     return undefined;
@@ -59,14 +63,23 @@ describe('BookPage', () => {
     await user.click(screen.getByRole('button', { name: '09:00' }));
     const summary = screen.getByRole('region', { name: 'Your booking' });
     expect(summary).toHaveTextContent('Wed 30 Dec, 09:00');
-    expect(summary).toHaveTextContent('60 min');
+    // The length of the chosen slot, not of the settings.
+    expect(summary).toHaveTextContent('59 min');
     expect(summary).toHaveTextContent('€40.00');
     expect(summary).toHaveTextContent('No online payment is needed');
     await user.click(screen.getByRole('button', { name: 'Book this time' }));
     expect(await screen.findByText('My bookings page')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/me/bookings');
     expect(sent).toEqual([
-      { method: 'POST', path: '/bookings', body: { startsAt: '2026-12-30T07:00:00.000Z' } },
+      {
+        method: 'POST',
+        path: '/bookings',
+        body: {
+          startsAt: '2026-12-30T07:00:00.000Z',
+          endsAt: '2026-12-30T07:59:00.000Z',
+          priceCents: 4000,
+        },
+      },
     ]);
   });
 
@@ -88,6 +101,28 @@ describe('BookPage', () => {
     await user.click(screen.getByRole('button', { name: 'Book this time' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('already taken');
     expect(await screen.findByText('No free times')).toBeInTheDocument();
+  });
+
+  it('shows the new price when it changed, and keeps the chosen time', async () => {
+    let price = 4000;
+    stub(
+      () => days,
+      () => {
+        price = 6000;
+        return jsonResponse({ message: 'The price or the length has changed.' }, 409);
+      },
+      () => price,
+    );
+    const user = userEvent.setup();
+    renderRoutes(routes, { initialPath: '/me/bookings/new' });
+    await user.click(await screen.findByRole('button', { name: '10:00' }));
+    await user.click(screen.getByRole('button', { name: 'Book this time' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('has changed');
+    const summary = screen.getByRole('region', { name: 'Your booking' });
+    await waitFor(() => {
+      expect(summary).toHaveTextContent('€60.00');
+    });
+    expect(summary).toHaveTextContent('Tue 29 Dec, 10:00');
   });
 
   it('says when the doctor has no free times', async () => {

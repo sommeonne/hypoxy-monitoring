@@ -79,14 +79,23 @@ function SlotPicker({ days, settings }: { days: DaySlotsDto[]; settings: Booking
   const [chosenStart, setChosenStart] = useState<string | null>(null);
 
   const book = useMutation({
-    mutationFn: (slot: SlotDto) => bookingsApi.create({ startsAt: slot.startsAt }),
+    mutationFn: (slot: SlotDto) =>
+      bookingsApi.create({
+        startsAt: slot.startsAt,
+        endsAt: slot.endsAt,
+        priceCents: settings.priceCents,
+      }),
     onSuccess: async () => {
       toast.success('Session booked');
       await queryClient.invalidateQueries({ queryKey: queryKeys.bookings });
       void navigate('/me/bookings');
     },
-    // Another patient can take the time, or it gets too close: show the current times.
-    onError: () => queryClient.invalidateQueries({ queryKey: queryKeys.bookingSlots }),
+    // Another patient can take the time, or the price can change: show what is true now.
+    onError: () =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.bookingSlots }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.bookingSettings }),
+      ]),
   });
 
   const day =
@@ -96,6 +105,10 @@ function SlotPicker({ days, settings }: { days: DaySlotsDto[]; settings: Booking
   const slot =
     day?.slots.find((candidate) => candidate.startsAt === chosenStart && candidate.available) ??
     null;
+
+  const minutes = slot
+    ? (Date.parse(slot.endsAt) - Date.parse(slot.startsAt)) / 60_000
+    : settings.slotMinutes;
 
   const failure = book.isError ? (
     <Alert variant="destructive">
@@ -195,7 +208,7 @@ function SlotPicker({ days, settings }: { days: DaySlotsDto[]; settings: Booking
                     ? formatClinicDateTime(slot.startsAt, settings.timeZone)
                     : 'Choose a time',
                 },
-                { label: 'Length', value: `${String(settings.slotMinutes)} min` },
+                { label: 'Length', value: `${String(minutes)} min` },
                 { label: 'Price', value: formatPrice(settings.priceCents) },
               ]}
             />

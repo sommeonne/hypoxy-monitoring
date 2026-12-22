@@ -3,13 +3,18 @@ import {
   WEEKDAYS,
   type BookingDto,
   type PatientDto,
-  type SlotDto,
+  type CreateBookingInput,
   type UserDto,
 } from '@hypoxy/contracts';
 import type { z } from 'zod';
 import { createApi, type Api } from '@api/clients';
 import type { ApiResult } from '@api/http';
-import { bookingSchema, daySlotsSchema, scheduleSchema } from '@api/schemas/bookings';
+import {
+  bookingSchema,
+  bookingSettingsSchema,
+  daySlotsSchema,
+  scheduleSchema,
+} from '@api/schemas/bookings';
 import { tokenSchema } from '@api/schemas/auth';
 import { patientSchema } from '@api/schemas/patients';
 import { sessionsSchema } from '@api/schemas/sessions';
@@ -31,8 +36,8 @@ export interface Clinic {
   doctor: Member<UserDto>;
   patient: Member<PatientDto>;
   otherPatient: Member<PatientDto>;
-  /** A free time of the doctor. Every call gives another one. */
-  freeSlot: () => Promise<SlotDto>;
+  /** A free time of the doctor with its price, ready to book. Every call gives another one. */
+  freeSlot: () => Promise<CreateBookingInput>;
   /** Books a free time for `patient`. */
   book: () => Promise<BookingDto>;
 }
@@ -74,7 +79,7 @@ export async function withClinic(
     const otherPatient = await addPatient();
 
     const handedOut = new Set<string>();
-    const freeSlot = async (): Promise<SlotDto> => {
+    const freeSlot = async (): Promise<CreateBookingInput> => {
       const days = parsed(
         daySlotsSchema,
         'GET /bookings/slots',
@@ -85,14 +90,18 @@ export async function withClinic(
         .find((candidate) => candidate.available && !handedOut.has(candidate.startsAt));
       if (!slot) throw new Error('Setup: the doctor of the worker has no free time left');
       handedOut.add(slot.startsAt);
-      return slot;
+      const settings = parsed(
+        bookingSettingsSchema,
+        'GET /bookings/settings',
+        await patient.api.bookings.settings(),
+      );
+      return { startsAt: slot.startsAt, endsAt: slot.endsAt, priceCents: settings.priceCents };
     };
     const book = async (): Promise<BookingDto> => {
-      const { startsAt } = await freeSlot();
       return parsed(
         bookingSchema,
         'POST /bookings',
-        await patient.api.bookings.create({ startsAt }),
+        await patient.api.bookings.create(await freeSlot()),
       );
     };
     await use({ doctor, patient, otherPatient, freeSlot, book });

@@ -1,11 +1,10 @@
 import { PlayIcon } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { UserRole, fullName, type BookingDto } from '@hypoxy/contracts';
-import { useMemo, useState } from 'react';
+import { UserRole, type BookingDto } from '@hypoxy/contracts';
+import { useState } from 'react';
 import { Page, PageHeader, PageSection } from '@/components/common/page';
 import { ErrorState, ListSkeleton } from '@/components/common/states';
 import { Button } from '@/components/ui/button';
-import { usePatientsQuery } from '@/features/patients/queries';
 import { ActiveSessionBanner } from '@/features/sessions/active-session-banner';
 import { useActiveSessionQuery } from '@/features/sessions/queries';
 import { StartSessionDialog } from '@/features/sessions/start-session-dialog';
@@ -15,6 +14,7 @@ import { pickBookingToStart, splitBookings } from './booking-rules';
 import { BookingsTable } from './bookings-table';
 import { CancelBookingDialog } from './cancel-booking-dialog';
 import { useBookingSettingsQuery, useBookingsQuery, useScheduleQuery } from './queries';
+import { usePatientLookup } from './use-patient-lookup';
 import { WorkingHoursForm } from './working-hours-form';
 
 /** The doctor's bookings, working hours and blocked days. */
@@ -55,15 +55,11 @@ export function SchedulePage() {
 function UpcomingBookings() {
   const settings = useBookingSettingsQuery();
   const bookings = useBookingsQuery();
-  const patients = usePatientsQuery();
+  const patients = usePatientLookup(bookings);
   const active = useActiveSessionQuery();
   const now = useNow(true, 30_000);
   const [cancelling, setCancelling] = useState<BookingDto | null>(null);
   const [starting, setStarting] = useState<BookingDto | null>(null);
-  const patientById = useMemo(
-    () => new Map((patients.data ?? []).map((patient) => [patient.id, patient])),
-    [patients.data],
-  );
 
   if (settings.isPending || bookings.isPending) return <ListSkeleton rows={3} />;
   if (settings.isError || bookings.isError) {
@@ -82,12 +78,19 @@ function UpcomingBookings() {
   const { timeZone, demo } = settings.data;
   const canStart = (booking: BookingDto): boolean =>
     !active.data &&
-    patientById.has(booking.patientId) &&
+    patients.byId.has(booking.patientId) &&
     pickBookingToStart([booking], { demo, now }).ready !== null;
-  const startingPatient = starting ? patientById.get(starting.patientId) : undefined;
+  const startingPatient = starting ? patients.byId.get(starting.patientId) : undefined;
 
   return (
     <>
+      {patients.isError ? (
+        <ErrorState
+          error={patients.error}
+          title="Could not load the patient names"
+          onRetry={patients.retry}
+        />
+      ) : null}
       <BookingsTable
         label="Upcoming bookings"
         bookings={splitBookings(bookings.data, now).upcoming}
@@ -98,10 +101,7 @@ function UpcomingBookings() {
           {
             id: 'patient',
             header: 'Patient',
-            name: (booking) => {
-              const patient = patientById.get(booking.patientId);
-              return patient ? fullName(patient) : '—';
-            },
+            name: patients.nameOf,
           },
         ]}
         onCancel={setCancelling}

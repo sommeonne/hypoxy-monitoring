@@ -31,6 +31,7 @@ import { ScheduleService } from './schedule.service';
 import { daySlots } from './slots';
 
 const TAKEN = 'This time is already taken. Choose another one.';
+const CHANGED = 'The price or the length has changed. Check the new details and book again.';
 const EXCLUSION_VIOLATION = '23P01';
 
 const CANCELLER = {
@@ -56,13 +57,17 @@ export class BookingsService {
 
   async create(patient: AuthUser, input: CreateBookingInput): Promise<Booking> {
     const { id: patientId, doctorId } = await this.fetchPatient(patient);
-    return this.book({ patientId, doctorId }, new Date(input.startsAt).toISOString());
+    return this.book({ patientId, doctorId }, new Date(input.startsAt).toISOString(), input);
   }
 
-  /** Takes the slot that starts at `startsAt`. The caller has checked who the patient is. */
+  /**
+   * Takes the slot that starts at `startsAt`. The caller has checked who the patient is.
+   * With `seen`, the slot must still have the end and the price that the patient agreed to.
+   */
   async book(
     { patientId, doctorId }: Pick<Booking, 'patientId' | 'doctorId'>,
     startsAt: string,
+    seen?: Pick<CreateBookingInput, 'endsAt' | 'priceCents'>,
   ): Promise<Booking> {
     try {
       return await this.repo.manager.transaction(async (manager) => {
@@ -79,6 +84,10 @@ export class BookingsService {
             'Book at least 1 hour and at most 14 days before the session',
           );
         }
+        const isAsSeen =
+          !seen ||
+          (seen.priceCents === priceCents && Date.parse(seen.endsAt) === Date.parse(slot.endsAt));
+        if (!isAsSeen) throw new ConflictException(CHANGED);
         return repo.save(
           repo.create({
             patientId,

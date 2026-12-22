@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Between, In, MoreThanOrEqual, Repository, type EntityManager } from 'typeorm';
+import { Between, In, MoreThan, MoreThanOrEqual, Repository, type EntityManager } from 'typeorm';
 import {
   BookingStatus,
   DEFAULT_BOOKING_SETTINGS,
@@ -115,6 +115,8 @@ export class ScheduleService {
           doctorId,
           status: In([BookingStatus.Held, BookingStatus.Confirmed]),
           startsAt: Between(from, new Date(nextDay.getTime() - 1)),
+          // A missed booking has ended and cannot be cancelled, so it must not count.
+          endsAt: MoreThan(new Date()),
         },
       });
       if (booked) {
