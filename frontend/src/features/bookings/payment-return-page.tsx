@@ -19,9 +19,9 @@ type Outcome = 'waiting' | 'confirmed' | 'late' | 'unpaid';
 function outcomeOf({ status, paymentStatus }: BookingDto): Outcome {
   if (status === BookingStatus.Confirmed || status === BookingStatus.Used) return 'confirmed';
   if (status === BookingStatus.Held) return 'waiting';
-  return paymentStatus === PaymentStatus.Open || paymentStatus === PaymentStatus.Expired
-    ? 'unpaid'
-    : 'late';
+  // The booking is over, but the provider has not said yet whether the patient paid.
+  if (paymentStatus === PaymentStatus.Open) return 'waiting';
+  return paymentStatus === PaymentStatus.Expired ? 'unpaid' : 'late';
 }
 
 const TEXTS = {
@@ -69,7 +69,9 @@ export function PaymentReturnPage() {
     staleTime: 0,
     refetchInterval: ({ state }) => {
       const booking = state.data?.find(({ id }) => id === bookingId);
-      return booking && outcomeOf(booking) === 'waiting' && !isSlow ? POLL_MS : false;
+      // "Not paid" can still change: a payment in the last second arrives after it.
+      const isFinal = booking && ['confirmed', 'late'].includes(outcomeOf(booking));
+      return booking && !isFinal && !isSlow ? POLL_MS : false;
     },
   });
   useEffect(() => {
