@@ -4,7 +4,12 @@ import {
   CalendarCheckIn01Icon,
 } from '@hugeicons/core-free-icons';
 import { HugeiconsIcon } from '@hugeicons/react';
-import type { BookingSettingsDto, DaySlotsDto, SlotDto } from '@hypoxy/contracts';
+import {
+  BookingStatus,
+  type BookingSettingsDto,
+  type DaySlotsDto,
+  type SlotDto,
+} from '@hypoxy/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
@@ -25,6 +30,7 @@ import { queryKeys } from '@/lib/query-keys';
 import { cn } from '@/lib/utils';
 import { splitBookings } from './booking-rules';
 import { useBookingSettingsQuery, useBookingsQuery, useSlotsQuery } from './queries';
+import { useOpenPaymentPage } from './use-open-payment-page';
 
 const freeCount = (day: DaySlotsDto): number => day.slots.filter((slot) => slot.available).length;
 
@@ -97,6 +103,7 @@ export function BookPage() {
 function SlotPicker({ days, settings }: { days: DaySlotsDto[]; settings: BookingSettingsDto }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const payment = useOpenPaymentPage();
   const [chosenDate, setChosenDate] = useState<string | null>(null);
   const [chosenStart, setChosenStart] = useState<string | null>(null);
 
@@ -107,8 +114,17 @@ function SlotPicker({ days, settings }: { days: DaySlotsDto[]; settings: Booking
         endsAt: slot.endsAt,
         priceCents: settings.priceCents,
       }),
-    onSuccess: async () => {
-      toast.success('Session booked');
+    onSuccess: async (booking) => {
+      if (booking.status === BookingStatus.Held) {
+        try {
+          await payment.mutateAsync(booking);
+          return; // The browser is on its way to the payment page.
+        } catch {
+          // The time is held, and "My bookings" offers the payment again.
+        }
+      } else {
+        toast.success('Session booked');
+      }
       // Leave first: with the new booking in the list, this page shows "You already have a booking".
       await navigate('/me/bookings');
       await queryClient.invalidateQueries({ queryKey: queryKeys.bookings });
@@ -122,6 +138,7 @@ function SlotPicker({ days, settings }: { days: DaySlotsDto[]; settings: Booking
       ]),
   });
 
+  const isLeaving = book.isPending || payment.isSuccess;
   const day =
     days.find((candidate) => candidate.date === chosenDate) ??
     days.find((candidate) => freeCount(candidate) > 0);
@@ -244,13 +261,14 @@ function SlotPicker({ days, settings }: { days: DaySlotsDto[]; settings: Booking
             {failure}
             <Button
               className="w-full"
-              disabled={!slot || book.isPending}
+              data-testid="book-and-pay"
+              disabled={!slot || isLeaving}
               onClick={() => {
                 if (slot) book.mutate(slot);
               }}
             >
-              {book.isPending ? <Spinner data-icon="inline-start" /> : null}
-              Book this time
+              {isLeaving ? <Spinner data-icon="inline-start" /> : null}
+              {settings.onlinePayment ? 'Book and pay' : 'Book this time'}
             </Button>
           </CardContent>
         </Card>

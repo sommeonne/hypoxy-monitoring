@@ -80,6 +80,7 @@ export function AdminBookingsPage() {
         <CancelBookingDialog
           booking={cancelling}
           timeZone={timeZone}
+          role={UserRole.Admin}
           onClose={() => {
             setCancelling(null);
           }}

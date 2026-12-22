@@ -17,6 +17,7 @@ export const queryKeys = {
   patient: (patientId: string) => ['patients', 'detail', patientId] as const,
   bookings: ['bookings', 'list'] as const,
   bookingSlots: ['bookings', 'slots'] as const,
+  paymentReturn: (bookingId: string) => ['bookings', 'payment-return', bookingId] as const,
   bookingSettings: ['bookings', 'settings'] as const,
   schedule: ['schedule'] as const,
   activeSessions: ['sessions', 'active'] as const,

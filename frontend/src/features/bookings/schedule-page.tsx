@@ -123,6 +123,7 @@ function UpcomingBookings() {
       <CancelBookingDialog
         booking={cancelling}
         timeZone={timeZone}
+        role={UserRole.Doctor}
         onClose={() => {
           setCancelling(null);
         }}

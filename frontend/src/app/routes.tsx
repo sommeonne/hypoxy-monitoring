@@ -166,6 +166,13 @@ export const routes: RouteObject[] = [
                     ),
                   },
                   {
+                    path: 'bookings/:bookingId/payment',
+                    ...page(
+                      () => import('@/features/bookings/payment-return-page'),
+                      (m) => m.PaymentReturnPage,
+                    ),
+                  },
+                  {
                     path: 'profile',
                     ...page(
                       () => import('@/features/cabinet/profile-page'),

@@ -4,6 +4,7 @@ import type {
   BookingSettingsInput,
   CreateBookingInput,
   DaySlotsDto,
+  PaymentPageDto,
   ScheduleDto,
   WorkingHoursInput,
 } from '@hypoxy/contracts';
@@ -19,6 +20,10 @@ export const bookingsApi = {
   list: () => api.get<BookingDto[]>('/bookings'),
   create: (input: CreateBookingInput) => api.post<BookingDto>('/bookings', input),
   cancel: (id: string) => api.put<BookingDto>(`/bookings/${id}/cancel`),
+  /** The provider's page where the patient pays for a held booking. */
+  paymentPage: (id: string) => api.get<PaymentPageDto>(`/bookings/${id}/payment-page`),
+  /** Asks the provider for the result now. */
+  refreshPayment: (id: string) => api.post<BookingDto>(`/bookings/${id}/payment/refresh`),
 };
 
 export const scheduleApi = {

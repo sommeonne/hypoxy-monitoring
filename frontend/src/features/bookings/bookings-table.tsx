@@ -5,7 +5,7 @@ import { Card } from '@/components/ui/card';
 import { DataTable, type ColumnDef } from '@/components/ui/data-table';
 import { formatClinicDateTime, formatPrice } from '@/lib/clinic-time';
 import { canCancel } from './booking-rules';
-import { BookingStatusBadge } from './booking-status-badge';
+import { BookingStatusCell } from './booking-status-badge';
 
 interface PersonColumn {
   id: string;
@@ -40,6 +40,9 @@ export function BookingsTable({
   emptyMessage,
 }: BookingsTableProps) {
   const when = (booking: BookingDto): string => formatClinicDateTime(booking.startsAt, timeZone);
+  const status = (booking: BookingDto) => (
+    <BookingStatusCell booking={booking} now={now} role={role} timeZone={timeZone} />
+  );
   const actions = (booking: BookingDto) => (
     <span className="flex flex-wrap justify-end gap-2">
       {extraActions?.(booking)}
@@ -71,7 +74,7 @@ export function BookingsTable({
       cell: (b) => <span className="tabular-nums">{formatPrice(b.priceCents)}</span>,
       hideBelow: 'lg',
     },
-    { id: 'status', header: 'Status', cell: (b) => <BookingStatusBadge booking={b} now={now} /> },
+    { id: 'status', header: 'Status', cell: status },
     { id: 'actions', header: '', cell: actions, cellClassName: 'text-right' },
   ];
 
@@ -86,7 +89,7 @@ export function BookingsTable({
         <Card size="sm" className="gap-2 px-3">
           <div className="flex items-center justify-between gap-2">
             <span className="text-xs font-semibold">{when(b)}</span>
-            <BookingStatusBadge booking={b} now={now} />
+            {status(b)}
           </div>
           {people.map((column) => (
             <span key={column.id} className="text-xs">
