@@ -11,31 +11,21 @@ import {
 } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { ConfigService } from '@nestjs/config';
-import {
-  IsIn,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUUID,
-  MaxLength,
-  ValidateIf,
-} from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, ValidateIf } from 'class-validator';
 import type { Request, Response } from 'express';
 import {
   RegistrationMode,
-  USER_ROLES,
   type AuthConfigDto,
-  type DemoLoginInput,
   type DoctorOptionDto,
   type ExchangeCodeInput,
   type ReadRegistrationTicketInput,
   type RegisterPatientInput,
   type RegistrationTicketDto,
   type TokenResponse,
-  type UserRole,
 } from '@hypoxy/contracts';
 import { PatientProfileDto, Public, notNull } from '@hypoxy/nest-common';
 import { AuthService } from './auth.service';
+import { DemoLoginDto } from './demo-login.dto';
 import { GoogleAuthGuard, GoogleEnabledGuard } from './google-auth.guard';
 import { UnregisteredGoogleUser } from './google.strategy';
 import { RegistrationService } from './registration.service';
@@ -45,11 +35,6 @@ class ExchangeCodeDto implements ExchangeCodeInput {
   @IsString()
   @IsNotEmpty()
   code!: string;
-}
-
-class DemoLoginDto implements DemoLoginInput {
-  @IsIn(USER_ROLES)
-  role!: UserRole;
 }
 
 class ReadTicketDto implements ReadRegistrationTicketInput {
@@ -121,7 +106,7 @@ export class AuthController {
   @Post('demo')
   @HttpCode(HttpStatus.OK)
   demo(@Body() dto: DemoLoginDto): Promise<TokenResponse> {
-    return this.auth.demoLogin(dto.role);
+    return this.auth.demoLogin(dto);
   }
 
   @Get('registration/doctors')

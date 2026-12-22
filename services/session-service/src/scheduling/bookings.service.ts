@@ -51,12 +51,19 @@ export class BookingsService {
   /** The times of the patient's own doctor. */
   async slots(patient: AuthUser): Promise<DaySlotsDto[]> {
     const { doctorId } = await this.fetchPatient(patient);
-    return this.slotsOf(doctorId, this.repo.manager);
+    return this.slotsOf(doctorId);
   }
 
   async create(patient: AuthUser, input: CreateBookingInput): Promise<Booking> {
     const { id: patientId, doctorId } = await this.fetchPatient(patient);
-    const startsAt = new Date(input.startsAt).toISOString();
+    return this.book({ patientId, doctorId }, new Date(input.startsAt).toISOString());
+  }
+
+  /** Takes the slot that starts at `startsAt`. The caller has checked who the patient is. */
+  async book(
+    { patientId, doctorId }: Pick<Booking, 'patientId' | 'doctorId'>,
+    startsAt: string,
+  ): Promise<Booking> {
     try {
       return await this.repo.manager.transaction(async (manager) => {
         await lockDoctorCalendar(manager, doctorId);
@@ -125,7 +132,11 @@ export class BookingsService {
     return { count };
   }
 
-  private async slotsOf(doctorId: string, manager: EntityManager): Promise<DaySlotsDto[]> {
+  /** Inside a transaction, pass its `manager`. */
+  async slotsOf(
+    doctorId: string,
+    manager: EntityManager = this.repo.manager,
+  ): Promise<DaySlotsDto[]> {
     const now = new Date();
     const { slotMinutes, timeZone } = await this.scheduleService.settings(manager);
     const schedule = await this.scheduleService.schedule(doctorId, manager);

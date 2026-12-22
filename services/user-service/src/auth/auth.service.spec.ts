@@ -22,7 +22,10 @@ const patient = Object.assign(new User(), {
 
 describe('AuthService', () => {
   const jwt = new JwtService({ secret: 'test-secret' });
-  const users = { findOne: jest.fn() } as unknown as jest.Mocked<UsersService>;
+  const users = {
+    findOne: jest.fn(),
+    findByEmail: jest.fn(),
+  } as unknown as jest.Mocked<UsersService>;
 
   it('puts the patient id into a patient token', () => {
     const service = new AuthService(jwt, users, configWith({}));
@@ -46,13 +49,28 @@ describe('AuthService', () => {
 
   it('turns demo sign-in off unless DEMO_MODE is true', async () => {
     const service = new AuthService(jwt, users, configWith({}));
-    await expect(service.demoLogin(UserRole.Doctor)).rejects.toThrow(NotFoundException);
+    await expect(service.demoLogin({ role: UserRole.Doctor })).rejects.toThrow(NotFoundException);
     expect(service.getConfig()).toEqual({
       googleEnabled: false,
       demoEnabled: false,
       demoAccounts: [],
       registration: 'closed',
     });
+  });
+
+  it('signs in any account by email, in demo mode only', async () => {
+    users.findByEmail.mockResolvedValue(patient);
+    const closed = new AuthService(jwt, users, configWith({}));
+    await expect(closed.demoLogin({ email: patient.email })).rejects.toThrow(NotFoundException);
+    expect(users.findByEmail).not.toHaveBeenCalled();
+
+    const demo = new AuthService(jwt, users, configWith({ DEMO_MODE: 'true' }));
+    const { accessToken } = await demo.demoLogin({ email: patient.email });
+    expect(jwt.verify<AccessTokenPayload>(accessToken).sub).toBe('user-3');
+    users.findByEmail.mockResolvedValue(null);
+    await expect(demo.demoLogin({ email: 'nobody@example.com' })).rejects.toThrow(
+      NotFoundException,
+    );
   });
 
   it('signs in the demo account for the role in demo mode', async () => {
@@ -71,7 +89,7 @@ describe('AuthService', () => {
         patientId: null,
       }),
     );
-    await service.demoLogin(UserRole.Doctor);
+    await service.demoLogin({ role: UserRole.Doctor });
     expect(users.findOne).toHaveBeenCalledWith(DEMO_USERS.doctor.id);
     expect(service.getConfig()).toMatchObject({ googleEnabled: true, demoEnabled: true });
   });

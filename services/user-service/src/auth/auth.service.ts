@@ -4,10 +4,10 @@ import { JwtService } from '@nestjs/jwt';
 import {
   DEMO_ACCOUNTS,
   DEMO_USERS,
-  UserRole,
   isDemoMode,
   type AccessTokenPayload,
   type AuthConfigDto,
+  type DemoLoginInput,
   type TokenResponse,
 } from '@hypoxy/contracts';
 import { UsersService } from '../users/users.service';
@@ -70,10 +70,13 @@ export class AuthService {
     return token;
   }
 
-  async demoLogin(role: UserRole): Promise<TokenResponse> {
+  async demoLogin({ role, email }: DemoLoginInput): Promise<TokenResponse> {
     if (!this.isDemoEnabled()) throw new NotFoundException('Demo sign-in is turned off');
-    const id = DEMO_USERS[role].id;
-    return this.signToken(await this.users.findOne(id));
+    const user = role
+      ? await this.users.findOne(DEMO_USERS[role].id)
+      : await this.users.findByEmail(email ?? '');
+    if (!user) throw new NotFoundException('User not found');
+    return this.signToken(user);
   }
 
   private isDemoEnabled(): boolean {

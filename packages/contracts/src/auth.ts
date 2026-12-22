@@ -23,6 +23,8 @@ export interface AuthConfigDto {
   registration: RegistrationMode;
 }
 
+/** Either the demo account of a role, or any existing account by its email. */
 export interface DemoLoginInput {
-  role: UserRole;
+  role?: UserRole;
+  email?: string;
 }
