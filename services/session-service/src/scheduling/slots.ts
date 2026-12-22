@@ -43,13 +43,14 @@ export function daySlots({ now, timeZone, slotMinutes, schedule, busy }: SlotInp
     let start = zonedToUtc(date, hours.from, timeZone).getTime();
     for (; start + length <= close; start += length) {
       const end = start + length;
-      const free = !busy.some(
+      const taken = busy.some(
         (range) => range.startsAt.getTime() < end && range.endsAt.getTime() > start,
       );
       slots.push({
         startsAt: new Date(start).toISOString(),
         endsAt: new Date(end).toISOString(),
-        available: free && start >= earliest && start <= latest,
+        available: !taken && start >= earliest && start <= latest,
+        taken,
       });
     }
     return { date, slots };

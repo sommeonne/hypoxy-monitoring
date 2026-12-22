@@ -90,6 +90,7 @@ services:
       <<: *env
       PORT: 3005
       DB_NAME: session_db
+      CLINIC_TIME_ZONE: ${CLINIC_TIME_ZONE:-Europe/Kyiv}
     healthcheck: *health
 
   device-service:

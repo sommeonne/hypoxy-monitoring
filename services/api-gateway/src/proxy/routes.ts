@@ -8,6 +8,8 @@ export const ROUTES: readonly { prefix: string; service: ServiceUrlKey }[] = [
   { prefix: '/api/patients', service: 'PATIENT_SERVICE_URL' },
   { prefix: '/api/groups', service: 'PATIENT_SERVICE_URL' },
   { prefix: '/api/sessions', service: 'SESSION_SERVICE_URL' },
+  { prefix: '/api/bookings', service: 'SESSION_SERVICE_URL' },
+  { prefix: '/api/schedule', service: 'SESSION_SERVICE_URL' },
   { prefix: '/api/device', service: 'DEVICE_SERVICE_URL' },
   { prefix: '/api/analysis', service: 'ANALYSIS_SERVICE_URL' },
   { prefix: '/api/alerts', service: 'ALERT_SERVICE_URL' },

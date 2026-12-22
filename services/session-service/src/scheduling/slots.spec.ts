@@ -46,9 +46,24 @@ describe('daySlots', () => {
 
   it('cuts the hours into whole slots', () => {
     expect(on(slotsFor({ now }), '2026-12-29')).toEqual([
-      { startsAt: '2026-12-29T07:00:00.000Z', endsAt: '2026-12-29T08:00:00.000Z', available: true },
-      { startsAt: '2026-12-29T08:00:00.000Z', endsAt: '2026-12-29T09:00:00.000Z', available: true },
-      { startsAt: '2026-12-29T09:00:00.000Z', endsAt: '2026-12-29T10:00:00.000Z', available: true },
+      {
+        startsAt: '2026-12-29T07:00:00.000Z',
+        endsAt: '2026-12-29T08:00:00.000Z',
+        available: true,
+        taken: false,
+      },
+      {
+        startsAt: '2026-12-29T08:00:00.000Z',
+        endsAt: '2026-12-29T09:00:00.000Z',
+        available: true,
+        taken: false,
+      },
+      {
+        startsAt: '2026-12-29T09:00:00.000Z',
+        endsAt: '2026-12-29T10:00:00.000Z',
+        available: true,
+        taken: false,
+      },
     ]);
   });
 

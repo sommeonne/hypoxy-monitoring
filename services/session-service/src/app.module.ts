@@ -12,16 +12,18 @@ import {
 } from '@hypoxy/nest-common';
 import { SessionsModule } from './sessions/sessions.module';
 import { DemoModule } from './demo/demo.module';
+import { SCHEDULING_ENTITIES, SchedulingModule } from './scheduling/scheduling.module';
 import { Session } from './sessions/session.entity';
 
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
     createLoggerModule(),
-    TypeOrmModule.forRootAsync(typeOrmRootOptions([Session])),
+    TypeOrmModule.forRootAsync(typeOrmRootOptions([Session, ...SCHEDULING_ENTITIES])),
     RedisModule,
     ServiceClientModule,
     HealthModule,
+    SchedulingModule,
     SessionsModule,
     DemoModule,
   ],

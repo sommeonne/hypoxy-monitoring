@@ -109,7 +109,10 @@ export interface ScheduleDto {
 export interface SlotDto {
   startsAt: IsoDateString;
   endsAt: IsoDateString;
+  /** The patient can book it now. */
   available: boolean;
+  /** Another booking has this time. */
+  taken: boolean;
 }
 
 /** A day without slots is a day off. */
