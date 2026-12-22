@@ -9,3 +9,4 @@ export * from './internal';
 export * from './demo';
 export * from './conclusion';
 export * from './registration';
+export * from './booking';
