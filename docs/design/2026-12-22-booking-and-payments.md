@@ -1,6 +1,6 @@
 # Booking and payments
 
-Status: draft, waits for the owner's approval.
+Status: approved by the owner on 2026-12-22.
 
 ## Intent
 
