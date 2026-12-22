@@ -66,17 +66,13 @@ export class SessionsService implements OnApplicationBootstrap, OnApplicationShu
   }
 
   async start(doctor: AuthUser, input: StartSessionInput): Promise<Session> {
-    const patient = await this.client
-      .get<PatientDto>(
-        this.url('PATIENT_SERVICE_URL'),
-        `/internal/patients/${input.patientId}`,
-        SERVICE_IDENTITY,
-      )
-      .catch((error: unknown) => {
-        if (error instanceof NotFoundException) return null;
-        throw error;
-      });
-    if (patient?.doctorId !== doctor.id) throw new NotFoundException('Patient not found');
+    // As the doctor, not as a service: the internal route also returns deleted patients.
+    const patient = await this.client.get<PatientDto>(
+      this.url('PATIENT_SERVICE_URL'),
+      `/patients/${input.patientId}`,
+      doctor,
+    );
+    if (patient.doctorId !== doctor.id) throw new NotFoundException('Patient not found');
     if (!hasBaselineVitals(patient)) {
       throw new UnprocessableEntityException(
         'Add the patient’s baseline vitals before you start a session',

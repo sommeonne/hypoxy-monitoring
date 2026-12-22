@@ -133,6 +133,19 @@ describe('SessionsService', () => {
       expect(repo.save).not.toHaveBeenCalled();
     });
 
+    it('looks the patient up as the doctor, so a deleted patient is not found', async () => {
+      await service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 });
+      // The internal route also returns deleted patients, so that old sessions show a name.
+      expect(client.get).toHaveBeenCalledWith(expect.any(String), '/patients/patient-1', doctor);
+
+      repo.save.mockClear();
+      client.get.mockRejectedValue(new NotFoundException('Patient not found'));
+      await expect(
+        service.start(doctor, { patientId: 'patient-1', o2Percentage: 12 }),
+      ).rejects.toThrow(NotFoundException);
+      expect(repo.save).not.toHaveBeenCalled();
+    });
+
     it('needs all three baseline vitals before the first session', async () => {
       client.get.mockResolvedValue({
         id: 'patient-1',
