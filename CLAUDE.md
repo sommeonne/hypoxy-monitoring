@@ -4,7 +4,7 @@ Real-time monitoring of interval hypoxic training sessions: eight NestJS 11 serv
 API gateway, Redis pub/sub and streams, PostgreSQL (one database per service), and a React 19
 app for administrators, doctors and patients. An npm workspaces monorepo, TypeScript strict.
 
-`README.md` has the product description, the architecture diagram and the configuration.
+`README.md` has a short product description. `.env.example` has the configuration.
 This file has the rules for changing the code.
 
 ## Commands

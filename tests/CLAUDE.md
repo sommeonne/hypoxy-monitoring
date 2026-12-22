@@ -55,7 +55,7 @@ file holds only what applies to both.
 
 ## Oracle and bug policy
 
-The oracle is, in this order: `../README.md` (roles and the security model),
+The oracle is, in this order: `../CLAUDE.md` (the security model and the booking rules),
 `../packages/contracts/src` (types, limits, labels, the demo data set) and the rule the
 application itself states in its interface (a validation message, a label). An expectation you
 cannot trace to one of them is your assumption, not a requirement.
@@ -69,7 +69,7 @@ cannot trace to one of them is your assumption, not a requirement.
   `test.fail()`. Never assert as "expected" a status the server does not return and the
   oracle never promised.
 - A status that is simply how the API works (a record of another user answers 404, not 403) may
-  be asserted when the README states it; otherwise add an `// observed` comment.
+  be asserted when `../CLAUDE.md` states it; otherwise add an `// observed` comment.
 - **Unsure which:** ask. Do not choose the option that makes the test green.
 - Never delete or weaken an assertion to make a test pass.
 
