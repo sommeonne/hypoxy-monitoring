@@ -1,52 +1,69 @@
 import {
-  Entity, PrimaryGeneratedColumn, Column,
-  CreateDateColumn, UpdateDateColumn,
-  ManyToOne, JoinColumn,
+  Column,
+  CreateDateColumn,
+  Entity,
+  JoinColumn,
+  ManyToOne,
+  PrimaryGeneratedColumn,
+  UpdateDateColumn,
 } from 'typeorm';
-import { ApiProperty } from '@nestjs/swagger';
-import { Role } from '../common/roles.enum';
-import { Specialization } from '../specializations/specialization.entity';
+import { UserRole, type DoctorProfileDto, type UserDto } from '@hypoxy/contracts';
+import { Specialization, toSpecializationDto } from '../specializations/specialization.entity';
 
 @Entity('users')
 export class User {
-  @ApiProperty()
   @PrimaryGeneratedColumn('uuid')
-  id: string;
+  id!: string;
 
-  @ApiProperty()
-  @Column({ unique: true })
-  username: string;
+  @Column({ type: 'varchar', unique: true })
+  email!: string;
 
-  @ApiProperty()
-  @Column()
-  firstName: string;
+  @Column({ type: 'varchar', default: '' })
+  firstName!: string;
 
-  @ApiProperty()
-  @Column()
-  lastName: string;
+  @Column({ type: 'varchar', default: '' })
+  lastName!: string;
 
-  @ApiProperty({ nullable: true })
-  @Column({ nullable: true })
-  googleId: string;
+  @Column({ type: 'enum', enum: Object.values(UserRole), default: UserRole.Doctor })
+  role!: UserRole;
 
-  @ApiProperty({ enum: Role })
-  @Column({ type: 'enum', enum: Role, default: Role.Doctor })
-  role: Role;
+  @Column({ type: 'varchar', nullable: true, unique: true })
+  googleId!: string | null;
 
-  @ApiProperty({ nullable: true })
-  @Column({ nullable: true, unique: true })
-  email: string;
+  /** Links a patient account to its record in patient-service. */
+  @Column({ type: 'uuid', nullable: true, unique: true })
+  patientId!: string | null;
 
-  @ApiProperty({ type: () => Specialization, nullable: true })
   @ManyToOne(() => Specialization, { nullable: true, eager: true, onDelete: 'SET NULL' })
   @JoinColumn()
-  specialization: Specialization | null;
+  specialization!: Specialization | null;
 
-  @ApiProperty()
-  @CreateDateColumn()
-  createdAt: Date;
+  @CreateDateColumn({ type: 'timestamptz' })
+  createdAt!: Date;
 
-  @ApiProperty()
-  @UpdateDateColumn()
-  updatedAt: Date;
+  @UpdateDateColumn({ type: 'timestamptz' })
+  updatedAt!: Date;
+}
+
+export function toUserDto(user: User): UserDto {
+  return {
+    id: user.id,
+    email: user.email,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    role: user.role,
+    specialization: user.specialization ? toSpecializationDto(user.specialization) : null,
+    patientId: user.patientId,
+    createdAt: user.createdAt.toISOString(),
+  };
+}
+
+export function toDoctorProfileDto(user: User): DoctorProfileDto {
+  return {
+    id: user.id,
+    firstName: user.firstName,
+    lastName: user.lastName,
+    email: user.email,
+    specialization: user.specialization?.name ?? null,
+  };
 }

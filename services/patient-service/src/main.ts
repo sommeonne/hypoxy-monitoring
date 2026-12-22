@@ -1,23 +1,13 @@
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { bootstrapService } from '@hypoxy/nest-common';
 import { AppModule } from './app.module';
-import { Logger } from 'nestjs-pino';
+import { encryptionKey } from './crypto/field-encryption';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
-  app.useLogger(app.get(Logger));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.enableCors();
+// Fail at start-up with a clear message, not on the first patient write.
+encryptionKey();
 
-  const config = new DocumentBuilder()
-    .setTitle('Patient Service')
-    .setDescription('Patient management API')
-    .setVersion('1.0')
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
-
-  await app.listen(3002);
-}
-bootstrap();
+void bootstrapService({
+  module: AppModule,
+  title: 'Patient Service',
+  description: 'Patient records with field-level encryption, and patient groups.',
+  defaultPort: 3002,
+});

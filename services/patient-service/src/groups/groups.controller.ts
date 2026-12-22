@@ -1,32 +1,49 @@
 import {
-  Controller, Get, Post, Delete,
-  Body, Param, ParseUUIDPipe, HttpCode, HttpStatus,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation } from '@nestjs/swagger';
+import { ApiTags } from '@nestjs/swagger';
+import { IsInt, Max, Min } from 'class-validator';
+import { Role, type CreateGroupInput, type GroupDto } from '@hypoxy/contracts';
+import { Roles } from '@hypoxy/nest-common';
 import { GroupsService } from './groups.service';
-import { Group } from './group.entity';
+import { toGroupDto } from './group.entity';
+
+class CreateGroupDto implements CreateGroupInput {
+  @IsInt()
+  @Min(1)
+  @Max(999)
+  number!: number;
+}
 
 @ApiTags('groups')
 @Controller('groups')
 export class GroupsController {
-  constructor(private readonly groupsService: GroupsService) {}
+  constructor(private readonly groups: GroupsService) {}
 
   @Get()
-  @ApiOperation({ summary: 'List all groups' })
-  findAll(): Promise<Group[]> {
-    return this.groupsService.findAll();
+  @Roles(Role.Admin, Role.Doctor)
+  async findAll(): Promise<GroupDto[]> {
+    return (await this.groups.findAll()).map(toGroupDto);
   }
 
   @Post()
-  @ApiOperation({ summary: 'Create a group' })
-  create(@Body('number') number: number): Promise<Group> {
-    return this.groupsService.create(number);
+  @Roles(Role.Admin)
+  async create(@Body() dto: CreateGroupDto): Promise<GroupDto> {
+    return toGroupDto(await this.groups.create(dto.number));
   }
 
   @Delete(':id')
+  @Roles(Role.Admin)
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Delete a group' })
   remove(@Param('id', ParseUUIDPipe) id: string): Promise<void> {
-    return this.groupsService.remove(id);
+    return this.groups.remove(id);
   }
 }

@@ -1,0 +1,12 @@
+# Playwright output
+playwright-report/
+test-results/
+blob-report/
+
+# access tokens of the demo accounts, written by specs/auth.setup.ts
+.auth/
+
+# Playwright MCP browser profile and snapshots
+.playwright-mcp/
+
+.claude/settings.local.json

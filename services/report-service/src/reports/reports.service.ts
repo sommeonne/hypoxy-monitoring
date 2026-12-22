@@ -1,116 +1,124 @@
-import { Injectable, Logger, BadRequestException, ForbiddenException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { DataFetcherService } from './data-fetcher.service';
-import { PdfGeneratorService } from './pdf-generator.service';
-import { ExcelGeneratorService } from './excel-generator.service';
-import { EmailService } from './email.service';
-import { Report, ReportType } from './report.entity';
+import {
+  type AlertDto,
+  type DoctorProfileDto,
+  type MeasurementDto,
+  type PatientDto,
+  type SessionDto,
+} from '@hypoxy/contracts';
+import { SERVICE_IDENTITY, ServiceClient, serviceUrl, type AuthUser } from '@hypoxy/nest-common';
+import { ReportKind, ReportLog } from './report-log.entity';
+import { isValidTimeZone, reportFileName, type ReportData } from './report-data';
+import { renderSessionPdf } from './pdf-report';
+import { renderSessionExcel } from './excel-report';
+import { ReportMailer } from './report-mailer';
+
+export interface ReportFile {
+  fileName: string;
+  contentType: string;
+  content: Buffer;
+}
 
 @Injectable()
 export class ReportsService {
-  private readonly logger = new Logger(ReportsService.name);
-
   constructor(
-    @InjectRepository(Report)
-    private readonly reportRepo: Repository<Report>,
-    private readonly dataFetcher: DataFetcherService,
-    private readonly pdfGenerator: PdfGeneratorService,
-    private readonly excelGenerator: ExcelGeneratorService,
-    private readonly emailService: EmailService,
+    @InjectRepository(ReportLog) private readonly log: Repository<ReportLog>,
+    private readonly client: ServiceClient,
+    private readonly mailer: ReportMailer,
+    private readonly config: ConfigService,
   ) {}
 
-  private async fetchAndAuthorize(sessionId: string, doctorId: string) {
-    const session = await this.dataFetcher.getSession(sessionId, doctorId);
-    if (session.doctorId !== doctorId) {
-      throw new ForbiddenException('Access denied');
-    }
-    return session;
-  }
-
-  async generateSessionPdf(sessionId: string, doctorId: string): Promise<Buffer> {
-    const session = await this.fetchAndAuthorize(sessionId, doctorId);
-    const [measurements, alerts] = await Promise.all([
-      this.dataFetcher.getMeasurements(sessionId, doctorId),
-      this.dataFetcher.getAlertsBySession(sessionId, doctorId),
-    ]);
-    const patient = await this.dataFetcher.getPatient(session.patientId, doctorId);
-    const buffer = await this.pdfGenerator.generateSessionReport(session, patient, measurements, alerts);
-
-    await this.reportRepo.save(this.reportRepo.create({
-      sessionId,
-      patientId: session.patientId,
-      doctorId,
-      type: ReportType.PDF,
-      sentToEmail: null,
-    }));
-
-    return buffer;
-  }
-
-  async generateSessionExcel(sessionId: string, doctorId: string): Promise<Buffer> {
-    const session = await this.fetchAndAuthorize(sessionId, doctorId);
-    const [measurements, alerts] = await Promise.all([
-      this.dataFetcher.getMeasurements(sessionId, doctorId),
-      this.dataFetcher.getAlertsBySession(sessionId, doctorId),
-    ]);
-    const patient = await this.dataFetcher.getPatient(session.patientId, doctorId);
-    const buffer = await this.excelGenerator.generateSessionReport(session, patient, measurements, alerts);
-
-    await this.reportRepo.save(this.reportRepo.create({
-      sessionId,
-      patientId: session.patientId,
-      doctorId,
-      type: ReportType.EXCEL,
-      sentToEmail: null,
-    }));
-
-    return buffer;
-  }
-
-  async sendSessionReportEmail(sessionId: string, doctorId: string): Promise<void> {
-    const session = await this.fetchAndAuthorize(sessionId, doctorId);
-    const [measurements, alerts] = await Promise.all([
-      this.dataFetcher.getMeasurements(sessionId, doctorId),
-      this.dataFetcher.getAlertsBySession(sessionId, doctorId),
-    ]);
-    const patient = await this.dataFetcher.getPatient(session.patientId, doctorId);
-
-    if (!patient.email) {
-      throw new BadRequestException('Patient does not have an email address on file');
-    }
-
-    const pdfBuffer = await this.pdfGenerator.generateSessionReport(
-      session, patient, measurements, alerts,
+  /**
+   * Collects the report data. The session and its readings are read with the caller's own
+   * identity, so session-service and device-service decide whether the caller may see them.
+   */
+  async collect(sessionId: string, user: AuthUser, timeZone?: string): Promise<ReportData> {
+    const session = await this.client.get<SessionDto>(
+      this.url('SESSION_SERVICE_URL'),
+      `/sessions/${sessionId}`,
+      user,
     );
-
-    await this.emailService.sendSessionReport(
-      patient.email,
-      `${patient.firstName} ${patient.lastName}`,
-      new Date(session.startedAt),
-      pdfBuffer,
-      sessionId,
-      session.conclusion,
-    );
-
-    await this.reportRepo.save(this.reportRepo.create({
-      sessionId,
-      patientId: session.patientId,
-      doctorId,
-      type: ReportType.EMAIL,
-      sentToEmail: patient.email,
-    }));
+    const [measurements, patient, doctor, alerts] = await Promise.all([
+      this.client.get<MeasurementDto[]>(
+        this.url('DEVICE_SERVICE_URL'),
+        `/device/measurements/${sessionId}`,
+        user,
+      ),
+      this.client.get<PatientDto>(
+        this.url('PATIENT_SERVICE_URL'),
+        `/internal/patients/${session.patientId}`,
+        SERVICE_IDENTITY,
+      ),
+      this.client
+        .get<DoctorProfileDto>(
+          this.url('USER_SERVICE_URL'),
+          `/users/${session.doctorId}/profile`,
+          user,
+        )
+        .catch(() => null),
+      this.client.get<AlertDto[]>(
+        this.url('ALERT_SERVICE_URL'),
+        `/alerts?sessionId=${sessionId}`,
+        user,
+      ),
+    ]);
+    const fallbackZone = this.config.get<string>('REPORT_TIME_ZONE', 'UTC');
+    return {
+      session,
+      patient,
+      doctor,
+      measurements,
+      alerts,
+      timeZone: timeZone && isValidTimeZone(timeZone) ? timeZone : fallbackZone,
+      generatedAt: new Date(),
+    };
   }
 
-  async getSessionReports(sessionId: string, doctorId: string): Promise<Report[]> {
-    const session = await this.dataFetcher.getSession(sessionId, doctorId);
-    if (session.doctorId !== doctorId) {
-      throw new ForbiddenException('Access denied');
-    }
-    return this.reportRepo.find({
-      where: { sessionId },
-      order: { generatedAt: 'DESC' },
+  async pdf(sessionId: string, user: AuthUser, timeZone?: string): Promise<ReportFile> {
+    const data = await this.collect(sessionId, user, timeZone);
+    const content = await renderSessionPdf(data);
+    await this.record(data, user, ReportKind.Pdf);
+    return { fileName: reportFileName(data, 'pdf'), contentType: 'application/pdf', content };
+  }
+
+  async excel(sessionId: string, user: AuthUser, timeZone?: string): Promise<ReportFile> {
+    const data = await this.collect(sessionId, user, timeZone);
+    const content = await renderSessionExcel(data);
+    await this.record(data, user, ReportKind.Excel);
+    return {
+      fileName: reportFileName(data, 'xlsx'),
+      contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      content,
+    };
+  }
+
+  async email(sessionId: string, user: AuthUser, timeZone?: string): Promise<void> {
+    const data = await this.collect(sessionId, user, timeZone);
+    const pdf = await renderSessionPdf(data);
+    await this.mailer.send(data, pdf);
+    await this.record(data, user, ReportKind.Email, data.patient.email);
+  }
+
+  private async record(
+    data: ReportData,
+    user: AuthUser,
+    kind: ReportKind,
+    sentTo: string | null = null,
+  ): Promise<void> {
+    await this.log.insert({
+      sessionId: data.session.id,
+      patientId: data.patient.id,
+      requestedBy: user.id,
+      requestedByRole: user.role,
+      kind,
+      sentTo,
     });
   }
 
+  private url(key: Parameters<typeof serviceUrl>[1]): string {
+    return serviceUrl(this.config, key);
+  }
 }

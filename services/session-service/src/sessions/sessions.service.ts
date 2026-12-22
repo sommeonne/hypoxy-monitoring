@@ -1,214 +1,332 @@
-import { Injectable, NotFoundException, BadRequestException, ForbiddenException, Logger, OnModuleInit } from '@nestjs/common';
-import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnApplicationBootstrap,
+  OnApplicationShutdown,
+  UnprocessableEntityException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Session, SessionStatus, SessionSummary } from './session.entity';
-import { CreateSessionDto } from './dto/create-session.dto';
-import { RedisPublisherService } from '../redis/redis-publisher.service';
+import { InjectRepository } from '@nestjs/typeorm';
+import { QueryFailedError, Repository } from 'typeorm';
+import {
+  BookingStatus,
+  REDIS_CHANNELS,
+  Role,
+  SessionStatus,
+  activeSessionKey,
+  hasBaselineVitals,
+  isDemoMode,
+  startWindow,
+  type ActiveSessionPointer,
+  type ConclusionDto,
+  type CountDto,
+  type PatientDto,
+  type SessionStatsDto,
+  type StartSessionInput,
+} from '@hypoxy/contracts';
+import {
+  RedisService,
+  SERVICE_IDENTITY,
+  ServiceClient,
+  serviceUrl,
+  type AuthUser,
+} from '@hypoxy/nest-common';
+import { Booking } from '../scheduling/booking.entity';
+import { Session, toSessionDto } from './session.entity';
+import { EMPTY_STATS, buildConcludeInput, buildSummary } from './session-summary';
 
-interface DeviceStats {
-  totalMeasurements: number;
-  avgSpo2: number; minSpo2: number; maxSpo2: number;
-  avgHeartRate: number; minHeartRate: number; maxHeartRate: number;
-  avgRespiratoryRate: number; minRespiratoryRate: number; maxRespiratoryRate: number;
-  avgTidalVolume: number; minTidalVolume: number; maxTidalVolume: number;
-  firstMeasurement: { spo2: number; heartRate: number; respiratoryRate: number; tidalVolume: number };
-  lastMeasurement: { spo2: number; heartRate: number; respiratoryRate: number; tidalVolume: number };
-}
+/** Largest delay `setTimeout` accepts. Longer sessions are re-armed when the timer fires. */
+const MAX_TIMER_MS = 2 ** 31 - 1;
 
 @Injectable()
-export class SessionsService implements OnModuleInit {
+export class SessionsService implements OnApplicationBootstrap, OnApplicationShutdown {
   private readonly logger = new Logger(SessionsService.name);
   private readonly timers = new Map<string, NodeJS.Timeout>();
+  /** Ends in progress. A second caller (the timer or a click) gets the same result. */
+  private readonly ending = new Map<string, Promise<Session>>();
 
   constructor(
-    @InjectRepository(Session)
-    private readonly repo: Repository<Session>,
-    private readonly redisPublisher: RedisPublisherService,
+    @InjectRepository(Session) private readonly repo: Repository<Session>,
+    private readonly redis: RedisService,
+    private readonly client: ServiceClient,
     private readonly config: ConfigService,
   ) {}
 
-  async onModuleInit(): Promise<void> {
-    const active = await this.repo.find({ where: { status: SessionStatus.ACTIVE } });
+  /** Re-arms auto-end timers and the device routing keys after a restart. */
+  async onApplicationBootstrap(): Promise<void> {
+    const active = await this.repo.find({ where: { status: SessionStatus.Active } });
     for (const session of active) {
+      await this.redis.setJson(activeSessionKey(session.doctorId), pointerOf(session));
       this.scheduleAutoEnd(session);
     }
-    this.logger.log(`Scheduled auto-end for ${active.length} active session(s)`);
+    if (active.length > 0) this.logger.log(`Restored ${active.length} live session(s)`);
   }
 
-  private scheduleAutoEnd(session: Session): void {
-    if (!session.plannedDurationSeconds) return;
-    const endsAt = session.startedAt.getTime() + session.plannedDurationSeconds * 1000;
-    const delay = endsAt - Date.now();
-    if (delay <= 0) {
-      this.end(session.id, session.doctorId).catch((err) =>
-        this.logger.error(`Failed to auto-end session ${session.id}: ${err.message}`),
-      );
-      return;
-    }
-    const timer = setTimeout(() => {
-      this.timers.delete(session.id);
-      this.end(session.id, session.doctorId).catch((err) =>
-        this.logger.error(`Failed to auto-end session ${session.id}: ${err.message}`),
-      );
-    }, delay);
-    this.timers.set(session.id, timer);
+  onApplicationShutdown(): void {
+    for (const timer of this.timers.values()) clearTimeout(timer);
+    this.timers.clear();
   }
 
-  async create(dto: CreateSessionDto, doctorId: string): Promise<Session> {
-    const existing = await this.repo.findOne({
-      where: { patientId: dto.patientId, status: SessionStatus.ACTIVE },
-    });
-    if (existing) {
-      throw new BadRequestException('Patient already has an active session');
-    }
+  /** Starts the session of a booking. The booking can be used once. */
+  async start(doctor: AuthUser, input: StartSessionInput): Promise<Session> {
+    const booking = await this.repo.manager
+      .getRepository(Booking)
+      .findOne({ where: { id: input.bookingId } });
+    if (booking?.doctorId !== doctor.id) throw new NotFoundException('Booking not found');
+    this.assertCanStart(booking);
 
-    const session = this.repo.create({
-      ...dto,
-      doctorId,
-      startedAt: new Date(),
-      status: SessionStatus.ACTIVE,
-    });
-    const saved = await this.repo.save(session);
-    this.scheduleAutoEnd(saved);
-    await this.redisPublisher.publish('sessions', JSON.stringify(saved));
-    await this.redisPublisher.set(
-      `session:doctor:${doctorId}`,
-      JSON.stringify({ id: saved.id, doctorId: saved.doctorId, patientId: saved.patientId }),
+    // As the doctor, not as a service: the internal route also returns deleted patients.
+    const patient = await this.client.get<PatientDto>(
+      this.url('PATIENT_SERVICE_URL'),
+      `/patients/${booking.patientId}`,
+      doctor,
     );
-    await this.redisPublisher.set(
-      `session:${saved.id}`,
-      JSON.stringify({ doctorId: saved.doctorId }),
-    );
-    return saved;
-  }
-
-  async end(id: string, doctorId?: string): Promise<Session> {
-    const session = await this.findOne(id, doctorId);
-    if (session.status !== SessionStatus.ACTIVE) {
-      throw new BadRequestException('Session is not active');
-    }
-    const timer = this.timers.get(id);
-    if (timer) {
-      clearTimeout(timer);
-      this.timers.delete(id);
+    if (patient.doctorId !== doctor.id) throw new NotFoundException('Patient not found');
+    if (!hasBaselineVitals(patient)) {
+      throw new UnprocessableEntityException(
+        'Add the patient’s baseline vitals before you start a session',
+      );
     }
 
-    const internalHeaders = { 'x-user-id': doctorId ?? '', 'x-user-role': 'doctor' };
+    if (await this.repo.exists({ where: { doctorId: doctor.id, status: SessionStatus.Active } })) {
+      throw new ConflictException(
+        'You already have a live session. End it before you start a new one.',
+      );
+    }
+    if (
+      await this.repo.exists({ where: { patientId: patient.id, status: SessionStatus.Active } })
+    ) {
+      throw new ConflictException('This patient already has a live session');
+    }
 
-    const deviceBase = this.config.get('DEVICE_SERVICE_URL', 'http://device-service:3001');
-    const alertBase = this.config.get('ALERT_SERVICE_URL', 'http://alert-service:3004');
-    const patientBase = this.config.get('PATIENT_SERVICE_URL', 'http://patient-service:3002');
-    const analysisBase = this.config.get('ANALYSIS_SERVICE_URL', 'http://analysis-service:3003');
-
-    const [statsRes, alertCountRes, patientRes] = await Promise.all([
-      fetch(`${deviceBase}/device/stats/${id}`, { headers: internalHeaders }),
-      fetch(`${alertBase}/alerts/count/${id}`, { headers: internalHeaders }),
-      fetch(`${patientBase}/patients/${session.patientId}`, { headers: internalHeaders }),
-    ]);
-
-    const stats: DeviceStats = statsRes.ok ? await statsRes.json() : this.emptyStats();
-    const alertCount: number = alertCountRes.ok ? (await alertCountRes.json()).count : 0;
-    const patient = patientRes.ok ? await patientRes.json() : null;
-
-    const concludeBody = {
-      finalSpo2: stats.lastMeasurement?.spo2 ?? null,
-      finalHeartRate: stats.lastMeasurement?.heartRate ?? null,
-      finalRespiratoryRate: stats.lastMeasurement?.respiratoryRate ?? null,
-      finalTidalVolume: stats.lastMeasurement?.tidalVolume ?? null,
-      o2Percentage: session.o2Percentage ?? null,
-      firstHeartRate: stats.firstMeasurement?.heartRate ?? null,
-      firstRespiratoryRate: stats.firstMeasurement?.respiratoryRate ?? null,
-      baselineHeartRate: patient?.baselineHeartRate ?? null,
-      baselineRespiratoryRate: patient?.baselineRespiratoryRate ?? null,
-      baselineTidalVolume: patient?.baselineTidalVolume ?? null,
-    };
-
-    let conclusion: string | undefined;
+    let session: Session;
     try {
-      const concludeRes = await fetch(`${analysisBase}/analysis/conclude`, {
-        method: 'POST',
-        headers: { ...internalHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify(concludeBody),
+      session = await this.repo.manager.transaction(async (manager) => {
+        const bookings = manager.getRepository(Booking);
+        // Locked and checked again: it can be cancelled or used since the first read.
+        const locked = await bookings.findOne({
+          where: { id: booking.id },
+          lock: { mode: 'pessimistic_write' },
+        });
+        if (!locked) throw new NotFoundException('Booking not found');
+        this.assertCanStart(locked);
+        const sessions = manager.getRepository(Session);
+        const saved = await sessions.save(
+          sessions.create({
+            bookingId: locked.id,
+            patientId: patient.id,
+            doctorId: doctor.id,
+            status: SessionStatus.Active,
+            startedAt: new Date(),
+            o2Percentage: input.o2Percentage,
+            plannedDurationSeconds: input.plannedDurationSeconds ?? null,
+          }),
+        );
+        locked.status = BookingStatus.Used;
+        locked.sessionId = saved.id;
+        await bookings.save(locked);
+        return saved;
       });
-      if (concludeRes.ok) {
-        const data = await concludeRes.json();
-        conclusion = data.conclusion;
-      }
-    } catch (err) {
-      this.logger.warn(`Could not fetch conclusion from analysis-service: ${err}`);
+    } catch (error) {
+      // Two starts at the same moment: the partial unique index lets only one through.
+      if (isUniqueViolation(error)) throw new ConflictException('A live session already exists');
+      throw error;
     }
 
-    const endedAt = new Date();
-    const durationMinutes = Math.round((endedAt.getTime() - session.startedAt.getTime()) / 60000);
-
-    const summary: SessionSummary = {
-      durationMinutes,
-      totalMeasurements: stats.totalMeasurements,
-      alertCount,
-      avgSpo2: stats.avgSpo2,
-      minSpo2: stats.minSpo2,
-      maxSpo2: stats.maxSpo2,
-      avgHeartRate: stats.avgHeartRate,
-      minHeartRate: stats.minHeartRate,
-      maxHeartRate: stats.maxHeartRate,
-      avgRespiratoryRate: stats.avgRespiratoryRate,
-      minRespiratoryRate: stats.minRespiratoryRate,
-      maxRespiratoryRate: stats.maxRespiratoryRate,
-      avgTidalVolume: stats.avgTidalVolume,
-      minTidalVolume: stats.minTidalVolume,
-      maxTidalVolume: stats.maxTidalVolume,
-    };
-
-    Object.assign(session, {
-      endedAt,
-      status: SessionStatus.COMPLETED,
-      summary,
-      ...(conclusion != null && { conclusion }),
-    });
-
-    const updated = await this.repo.save(session);
-    await this.redisPublisher.publish('sessions', JSON.stringify(updated));
-    await this.redisPublisher.del(`session:doctor:${session.doctorId}`);
-    await this.redisPublisher.del(`session:${session.id}`);
-    return updated;
-  }
-
-  async findOne(id: string, doctorId?: string): Promise<Session> {
-    const session = await this.repo.findOne({ where: { id } });
-    if (!session) throw new NotFoundException(`Session ${id} not found`);
-    if (doctorId && session.doctorId !== doctorId) throw new ForbiddenException('Access denied');
+    await this.redis.setJson(activeSessionKey(doctor.id), pointerOf(session));
+    this.scheduleAutoEnd(session);
+    await this.redis.publish(REDIS_CHANNELS.sessions, toSessionDto(session));
     return session;
   }
 
-  findByPatient(patientId: string, doctorId: string): Promise<Session[]> {
+  private assertCanStart(booking: Booking): void {
+    if (booking.status !== BookingStatus.Confirmed) {
+      throw new ConflictException(
+        booking.status === BookingStatus.Used
+          ? 'A session already started from this booking'
+          : 'This booking is not confirmed',
+      );
+    }
+    const { from, until } = startWindow(booking, {
+      demo: isDemoMode({ DEMO_MODE: this.config.get<string>('DEMO_MODE') }),
+    });
+    if (from && Date.now() < from.getTime()) {
+      throw new UnprocessableEntityException(
+        'A session can start at most 15 minutes before the booked time',
+      );
+    }
+    if (Date.now() >= until.getTime()) {
+      throw new UnprocessableEntityException('The booked time has passed');
+    }
+  }
+
+  /** Ends a live session once, even when the timer and the doctor end it at the same time. */
+  async end(id: string, actor: AuthUser): Promise<Session> {
+    const session = await this.findAccessible(id, actor);
+    const pending = this.ending.get(id);
+    if (pending) return pending;
+    if (session.status !== SessionStatus.Active) {
+      throw new ConflictException('This session has already ended');
+    }
+    const promise = this.complete(session).finally(() => this.ending.delete(id));
+    this.ending.set(id, promise);
+    return promise;
+  }
+
+  async findAccessible(id: string, user: AuthUser): Promise<Session> {
+    const session = await this.repo.findOne({ where: { id } });
+    const allowed =
+      session !== null &&
+      (user.role === Role.Service ||
+        (user.role === Role.Doctor && session.doctorId === user.id) ||
+        (user.role === Role.Patient && session.patientId === user.patientId));
+    if (!allowed) throw new NotFoundException('Session not found');
+    return session;
+  }
+
+  /** Sessions of one patient: for their doctor, or for the patient themself. */
+  findForPatient(patientId: string, user: AuthUser): Promise<Session[]> {
+    if (user.role === Role.Patient) {
+      if (user.patientId !== patientId) throw new NotFoundException('Patient not found');
+      return this.repo.find({ where: { patientId }, order: { startedAt: 'DESC' } });
+    }
     return this.repo.find({
-      where: { patientId, doctorId },
+      where: { patientId, doctorId: user.id },
       order: { startedAt: 'DESC' },
     });
   }
 
-  findActive(doctorId?: string): Promise<Session[]> {
-    const where: any = { status: SessionStatus.ACTIVE };
-    if (doctorId) where.doctorId = doctorId;
-    return this.repo.find({ where, order: { startedAt: 'DESC' } });
+  findMine(patient: AuthUser): Promise<Session[]> {
+    if (!patient.patientId) return Promise.resolve([]);
+    return this.repo.find({
+      where: { patientId: patient.patientId },
+      order: { startedAt: 'DESC' },
+    });
   }
 
-  async updateNotes(id: string, notes: string | undefined, doctorId?: string): Promise<Session> {
-    const session = await this.findOne(id, doctorId);
-    session.notes = notes ?? null!;
-    return this.repo.save(session);
+  findActive(doctor: AuthUser): Promise<Session[]> {
+    return this.repo.find({ where: { doctorId: doctor.id, status: SessionStatus.Active } });
   }
 
-  private emptyStats(): DeviceStats {
-    return {
-      totalMeasurements: 0,
-      avgSpo2: 0, minSpo2: 0, maxSpo2: 0,
-      avgHeartRate: 0, minHeartRate: 0, maxHeartRate: 0,
-      avgRespiratoryRate: 0, minRespiratoryRate: 0, maxRespiratoryRate: 0,
-      avgTidalVolume: null, minTidalVolume: null, maxTidalVolume: null,
-      firstMeasurement: null,
-      lastMeasurement: null,
+  async updateNotes(id: string, doctor: AuthUser, notes: string | null): Promise<Session> {
+    const session = await this.findAccessible(id, doctor);
+    session.notes = notes;
+    const saved = await this.repo.save(session);
+    await this.redis.publish(REDIS_CHANNELS.sessions, toSessionDto(saved));
+    return saved;
+  }
+
+  async countActiveForPatient(patientId: string): Promise<CountDto> {
+    return { count: await this.repo.count({ where: { patientId, status: SessionStatus.Active } }) };
+  }
+
+  private async complete(session: Session): Promise<Session> {
+    this.clearTimer(session.id);
+    const sessionPath = `/internal/sessions/${session.id}`;
+    const [stats, alerts, patient] = await Promise.all([
+      this.fetchOr<SessionStatsDto>(
+        this.url('DEVICE_SERVICE_URL'),
+        `${sessionPath}/stats`,
+        EMPTY_STATS,
+      ),
+      this.fetchOr<CountDto>(this.url('ALERT_SERVICE_URL'), `${sessionPath}/alerts/count`, {
+        count: 0,
+      }),
+      this.fetchOr<PatientDto | null>(
+        this.url('PATIENT_SERVICE_URL'),
+        `/internal/patients/${session.patientId}`,
+        null,
+      ),
+    ]);
+
+    let conclusion: string | null = null;
+    if (stats.totalMeasurements > 0) {
+      try {
+        const result = await this.client.post<ConclusionDto>(
+          this.url('ANALYSIS_SERVICE_URL'),
+          '/internal/conclude',
+          SERVICE_IDENTITY,
+          buildConcludeInput(stats, session.o2Percentage, patient),
+        );
+        conclusion = result.conclusion;
+      } catch (error) {
+        this.logger.warn(
+          { err: error, sessionId: session.id },
+          'No conclusion: analysis-service failed',
+        );
+      }
+    }
+
+    const endedAt = new Date();
+    session.status = SessionStatus.Completed;
+    session.endedAt = endedAt;
+    session.summary = buildSummary(stats, alerts.count, session.startedAt, endedAt);
+    session.conclusion = conclusion;
+    const saved = await this.repo.save(session);
+
+    const pointer = await this.redis.getJson<ActiveSessionPointer>(
+      activeSessionKey(session.doctorId),
+    );
+    if (pointer?.sessionId === session.id)
+      await this.redis.delete(activeSessionKey(session.doctorId));
+    await this.redis.publish(REDIS_CHANNELS.sessions, toSessionDto(saved));
+    return saved;
+  }
+
+  private scheduleAutoEnd(session: Session): void {
+    if (!session.plannedDurationSeconds) return;
+    this.clearTimer(session.id);
+    const endsAt = session.startedAt.getTime() + session.plannedDurationSeconds * 1000;
+    const delay = endsAt - Date.now();
+    const fire = (): void => {
+      this.timers.delete(session.id);
+      if (Date.now() < endsAt) {
+        this.scheduleAutoEnd(session);
+        return;
+      }
+      this.end(session.id, SERVICE_IDENTITY).catch((error: unknown) => {
+        if (error instanceof ConflictException) return;
+        this.logger.error({ err: error, sessionId: session.id }, 'Auto-end failed');
+      });
     };
+    if (delay <= 0) {
+      fire();
+      return;
+    }
+    this.timers.set(session.id, setTimeout(fire, Math.min(delay, MAX_TIMER_MS)));
   }
+
+  private clearTimer(id: string): void {
+    const timer = this.timers.get(id);
+    if (timer) clearTimeout(timer);
+    this.timers.delete(id);
+  }
+
+  private async fetchOr<T>(baseUrl: string, path: string, fallback: T): Promise<T> {
+    try {
+      return await this.client.get<T>(baseUrl, path, SERVICE_IDENTITY);
+    } catch (error) {
+      this.logger.warn(
+        { err: error, path },
+        'Upstream call failed while ending a session; using a fallback',
+      );
+      return fallback;
+    }
+  }
+
+  private url(key: Parameters<typeof serviceUrl>[1]): string {
+    return serviceUrl(this.config, key);
+  }
+}
+
+function pointerOf(session: Session): ActiveSessionPointer {
+  return { sessionId: session.id, doctorId: session.doctorId, patientId: session.patientId };
+}
+
+function isUniqueViolation(error: unknown): boolean {
+  return (
+    error instanceof QueryFailedError && (error.driverError as { code?: string }).code === '23505'
+  );
 }

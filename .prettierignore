@@ -1,0 +1,11 @@
+node_modules
+dist
+coverage
+package-lock.json
+*.md
+
+# output of the end-to-end tests
+tests/.auth/
+tests/playwright-report/
+tests/test-results/
+tests/blob-report/

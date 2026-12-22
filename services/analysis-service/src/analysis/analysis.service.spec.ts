@@ -1,112 +1,81 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { AnalysisService } from './analysis.service';
-import { AlertLevel, Measurement } from './thresholds';
-import { RedisPublisherService } from '../redis/redis-publisher.service';
+import type Redis from 'ioredis';
+import {
+  CRITICAL_ALERTS_STREAM,
+  type CriticalReading,
+  type MeasurementDto,
+} from '@hypoxy/contracts';
+import type { RedisService } from '@hypoxy/nest-common';
+import { ALERT_COOLDOWN_SECONDS, AnalysisService, cooldownKey } from './analysis.service';
+
+const normal: MeasurementDto = {
+  id: 'm-1',
+  sessionId: 'session-1',
+  patientId: 'patient-1',
+  spo2: 95,
+  heartRate: 72,
+  respiratoryRate: 14,
+  tidalVolume: 500,
+  o2Percentage: 12,
+  createdAt: '2026-12-19T10:00:00.000Z',
+};
+
+/** In-memory stand-in for the two Redis commands the service uses. */
+function fakeRedis(): { service: RedisService; xadd: jest.Mock; keys: Set<string> } {
+  const keys = new Set<string>();
+  const xadd = jest.fn().mockResolvedValue('1-0');
+  const client = {
+    xadd,
+    set: jest.fn((key: string) => {
+      if (keys.has(key)) return Promise.resolve(null);
+      keys.add(key);
+      return Promise.resolve('OK');
+    }),
+  } as unknown as Redis;
+  return { service: { client } as unknown as RedisService, xadd, keys };
+}
 
 describe('AnalysisService', () => {
-  let service: AnalysisService;
-
-  const mockAlertsHttp = { createAlert: jest.fn().mockResolvedValue(undefined) };
-  const mockRedisPublisher = {
-    publish: jest.fn().mockResolvedValue(undefined),
-    xadd: jest.fn().mockResolvedValue(undefined),
-  };
-
-  beforeEach(async () => {
-    const module: TestingModule = await Test.createTestingModule({
-      providers: [
-        AnalysisService,
-        { provide: RedisPublisherService, useValue: mockRedisPublisher },
-      ],
-    }).compile();
-    service = module.get<AnalysisService>(AnalysisService);
-    jest.clearAllMocks();
+  it('ignores a normal reading', async () => {
+    const redis = fakeRedis();
+    await expect(new AnalysisService(redis.service).analyze(normal)).resolves.toBeNull();
+    expect(redis.xadd).not.toHaveBeenCalled();
   });
 
-  const base: Measurement = {
-    id: 'uuid',
-    patientId: 'patient-1',
-    sessionId: 'session-1',
-    spo2: 97,
-    heartRate: 72,
-    respiratoryRate: 16,
-    createdAt: new Date(),
-  };
-
-  it('should return NORMAL for healthy measurements', async () => {
-    const result = await service.analyze(base);
-    expect(result.level).toBe(AlertLevel.NORMAL);
-    expect(result.anomalies).toHaveLength(0);
-    expect(mockAlertsHttp.createAlert).not.toHaveBeenCalled();
-  });
-
-  it('should return CRITICAL for SpO2 < 75', async () => {
-    const result = await service.analyze({ ...base, spo2: 74 });
-    expect(result.level).toBe(AlertLevel.CRITICAL);
-  });
-
-  it('should return NORMAL for SpO2 >= 75', async () => {
-    const result = await service.analyze({ ...base, spo2: 75 });
-    expect(result.level).toBe(AlertLevel.NORMAL);
-    expect(mockAlertsHttp.createAlert).not.toHaveBeenCalled();
-  });
-
-  it('should return NORMAL for heart rate between 40 and 150', async () => {
-    const result = await service.analyze({ ...base, heartRate: 120 });
-    expect(result.level).toBe(AlertLevel.NORMAL);
-  });
-
-  it('should return CRITICAL for heart rate < 40', async () => {
-    const result = await service.analyze({ ...base, heartRate: 39 });
-    expect(result.level).toBe(AlertLevel.CRITICAL);
-    expect(result.anomalies.some((a) => a.includes('critically abnormal'))).toBe(true);
-  });
-
-  it('should return CRITICAL for heart rate > 150', async () => {
-    const result = await service.analyze({ ...base, heartRate: 151 });
-    expect(result.level).toBe(AlertLevel.CRITICAL);
-  });
-
-  it('should return CRITICAL for tidal volume < 250 mL', async () => {
-    const result = await service.analyze({ ...base, tidalVolume: 200 });
-    expect(result.level).toBe(AlertLevel.CRITICAL);
-    expect(result.anomalies.some((a) => a.includes('Tidal volume'))).toBe(true);
-  });
-
-  it('should return CRITICAL for tidal volume > 900 mL', async () => {
-    const result = await service.analyze({ ...base, tidalVolume: 901 });
-    expect(result.level).toBe(AlertLevel.CRITICAL);
-  });
-
-  it('should return NORMAL for tidal volume within range', async () => {
-    const result = await service.analyze({ ...base, tidalVolume: 500 });
-    expect(result.level).toBe(AlertLevel.NORMAL);
-  });
-
-  it('should not call xadd for normal measurements', async () => {
-    await service.analyze(base);
-    expect(mockRedisPublisher.xadd).not.toHaveBeenCalled();
-  });
-
-  it('computeConclusion: high tolerance + normal reaction', () => {
-    const result = service.computeConclusion({
-      finalSpo2: 90,
-      finalHeartRate: 72,
-      finalRespiratoryRate: 16,
-      firstHeartRate: 70,
-      firstRespiratoryRate: 15,
+  it('raises a critical reading with the reasons', async () => {
+    const redis = fakeRedis();
+    const reading = await new AnalysisService(redis.service).analyze({
+      ...normal,
+      spo2: 70,
+      heartRate: 160,
     });
-    expect(result.conclusion).toBe('Hypoxia tolerance high, reaction normal');
+    expect(reading?.reasons).toEqual([
+      'Oxygen saturation is critically low: 70.0%',
+      'Heart rate is critically high: 160 bpm',
+    ]);
+    const args = redis.xadd.mock.calls[0] as unknown[];
+    expect(args[0]).toBe(CRITICAL_ALERTS_STREAM);
+    expect(JSON.parse(args.at(-1) as string) as CriticalReading).toMatchObject({
+      sessionId: 'session-1',
+      measurementId: 'm-1',
+    });
   });
 
-  it('computeConclusion: elevated hemodynamic reaction', () => {
-    const result = service.computeConclusion({
-      finalSpo2: 90,
-      finalHeartRate: 110,
-      finalRespiratoryRate: 16,
-      firstHeartRate: 70,
-      firstRespiratoryRate: 15,
-    });
-    expect(result.conclusion).toContain('hemodynamic reaction elevated');
+  it('does not repeat an alert for the same vital inside the cooldown', async () => {
+    const redis = fakeRedis();
+    const service = new AnalysisService(redis.service);
+    await service.analyze({ ...normal, spo2: 70 });
+    await expect(service.analyze({ ...normal, id: 'm-2', spo2: 69 })).resolves.toBeNull();
+    expect(redis.xadd).toHaveBeenCalledTimes(1);
+    expect(redis.keys.has(cooldownKey('session-1', 'spo2'))).toBe(true);
+    expect(ALERT_COOLDOWN_SECONDS).toBe(30);
+  });
+
+  it('alerts again when another vital turns critical', async () => {
+    const redis = fakeRedis();
+    const service = new AnalysisService(redis.service);
+    await service.analyze({ ...normal, spo2: 70 });
+    const reading = await service.analyze({ ...normal, id: 'm-2', spo2: 70, heartRate: 30 });
+    expect(reading?.reasons).toHaveLength(2);
+    expect(redis.xadd).toHaveBeenCalledTimes(2);
   });
 });

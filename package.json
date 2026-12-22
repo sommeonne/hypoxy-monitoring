@@ -1,0 +1,69 @@
+{
+  "name": "hypoxy-monitoring",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Real-time hypoxytherapy monitoring platform: NestJS microservices, Redis streams, WebSockets and a React dashboard for admins, doctors and patients.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22"
+  },
+  "workspaces": [
+    "packages/contracts",
+    "packages/nest-common",
+    "services/user-service",
+    "services/patient-service",
+    "services/session-service",
+    "services/device-service",
+    "services/analysis-service",
+    "services/alert-service",
+    "services/report-service",
+    "services/api-gateway",
+    "frontend",
+    "tests"
+  ],
+  "scripts": {
+    "build:packages": "npm run build -w @hypoxy/contracts -w @hypoxy/nest-common",
+    "build": "npm run build --workspaces --if-present",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces --if-present && tsc -p scripts/tsconfig.json",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run build:packages && npm run test --workspaces --if-present",
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "e2e": "npm run e2e -w @hypoxy/e2e --",
+    "e2e:ui": "npm run e2e:ui -w @hypoxy/e2e --",
+    "e2e:api": "npm run e2e:api -w @hypoxy/e2e --",
+    "dev:frontend": "npm run dev -w @hypoxy/frontend",
+    "simulate": "tsx --conditions=source scripts/simulate-device.ts",
+    "prepare": "husky || true"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@nestjs/cli": "^11.0.24",
+    "@nestjs/testing": "^11.2.14",
+    "@types/jest": "^29.5.14",
+    "@types/node": "^22.20.8",
+    "eslint": "^9.39.5",
+    "eslint-config-prettier": "^10.1.8",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.8",
+    "globals": "^16.5.0",
+    "husky": "^9.1.7",
+    "jest": "^29.7.0",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.3",
+    "ts-jest": "^29.4.15",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "typescript-eslint": "^8.76.0"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,mts,js,mjs}": [
+      "eslint --fix --max-warnings=0 --no-warn-ignored",
+      "prettier --write"
+    ],
+    "*.{json,yml,yaml,css,html}": "prettier --write"
+  }
+}

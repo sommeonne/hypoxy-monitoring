@@ -1,13 +1,14 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { SessionsController } from './sessions.controller';
-import { SessionsService } from './sessions.service';
 import { Session } from './session.entity';
-import { RedisModule } from '../redis/redis.module';
+import { SessionsService } from './sessions.service';
+import { SessionsController } from './sessions.controller';
+import { SchedulingModule } from '../scheduling/scheduling.module';
+import { InternalController } from '../internal/internal.controller';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([Session]), RedisModule],
-  controllers: [SessionsController],
+  imports: [TypeOrmModule.forFeature([Session]), SchedulingModule],
+  controllers: [SessionsController, InternalController],
   providers: [SessionsService],
 })
 export class SessionsModule {}

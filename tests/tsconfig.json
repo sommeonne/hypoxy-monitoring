@@ -1,0 +1,20 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "experimentalDecorators": false,
+    "emitDecoratorMetadata": false,
+    "declaration": false,
+    "sourceMap": false,
+    "paths": {
+      "@api/*": ["./src/api/*"],
+      "@ui/*": ["./src/ui/*"],
+      "@data/*": ["./src/data/*"],
+      // The contracts are read from source, so the tests need no build step.
+      "@hypoxy/contracts": ["../packages/contracts/src/index.ts"]
+    }
+  },
+  "include": ["playwright.config.ts", "src", "specs"]
+}

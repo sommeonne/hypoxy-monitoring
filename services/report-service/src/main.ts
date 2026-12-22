@@ -1,23 +1,9 @@
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { bootstrapService } from '@hypoxy/nest-common';
 import { AppModule } from './app.module';
-import { Logger } from 'nestjs-pino';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
-  app.useLogger(app.get(Logger));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.enableCors();
-
-  const config = new DocumentBuilder()
-    .setTitle('Report Service')
-    .setDescription('Medical report generation API')
-    .setVersion('1.0')
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
-
-  await app.listen(3006);
-}
-bootstrap();
+void bootstrapService({
+  module: AppModule,
+  title: 'Report Service',
+  description: 'Session reports as PDF and Excel, and report emails to patients.',
+  defaultPort: 3006,
+});

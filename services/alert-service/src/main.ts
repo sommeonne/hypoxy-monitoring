@@ -1,23 +1,9 @@
-import { NestFactory } from '@nestjs/core';
-import { ValidationPipe } from '@nestjs/common';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { bootstrapService } from '@hypoxy/nest-common';
 import { AppModule } from './app.module';
-import { Logger } from 'nestjs-pino';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
-  app.useLogger(app.get(Logger));
-  app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
-  app.enableCors();
-
-  const config = new DocumentBuilder()
-    .setTitle('Alert Service')
-    .setDescription('Medical alerts management API')
-    .setVersion('1.0')
-    .build();
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api/docs', app, document);
-
-  await app.listen(3004);
-}
-bootstrap();
+void bootstrapService({
+  module: AppModule,
+  title: 'Alert Service',
+  description: 'Stores critical alerts from the analysis stream and notifies the doctor.',
+  defaultPort: 3004,
+});

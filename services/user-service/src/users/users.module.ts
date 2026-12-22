@@ -1,14 +1,14 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
-import { ConfigModule } from '@nestjs/config';
 import { User } from './user.entity';
-import { Specialization } from '../specializations/specialization.entity';
 import { UsersService } from './users.service';
 import { UsersController } from './users.controller';
+import { PatientAccountsController } from '../internal/patient-accounts.controller';
+import { SpecializationsModule } from '../specializations/specializations.module';
 
 @Module({
-  imports: [TypeOrmModule.forFeature([User, Specialization]), ConfigModule],
-  controllers: [UsersController],
+  imports: [TypeOrmModule.forFeature([User]), SpecializationsModule],
+  controllers: [UsersController, PatientAccountsController],
   providers: [UsersService],
   exports: [UsersService],
 })

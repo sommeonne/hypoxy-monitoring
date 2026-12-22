@@ -1,71 +1,76 @@
 import {
-  Controller, Get, Post, Param, ParseUUIDPipe, Res, HttpCode, HttpStatus, Headers,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Post,
+  Query,
+  StreamableFile,
 } from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
-import { Response } from 'express';
-import { ReportsService } from './reports.service';
-import { Report } from './report.entity';
-import { Roles } from '../common/roles.decorator';
-import { Role } from '../common/roles.enum';
+import { ApiProduces, ApiQuery, ApiTags } from '@nestjs/swagger';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { Role } from '@hypoxy/contracts';
+import { CurrentUser, Roles, type AuthUser } from '@hypoxy/nest-common';
+import { ReportsService, type ReportFile } from './reports.service';
+
+class ReportQueryDto {
+  /** IANA time zone of the reader, for example Europe/Kyiv. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(64)
+  tz?: string;
+}
+
+function download(file: ReportFile): StreamableFile {
+  return new StreamableFile(file.content, {
+    type: file.contentType,
+    disposition: `attachment; filename="${file.fileName}"`,
+    length: file.content.length,
+  });
+}
 
 @ApiTags('reports')
-@Controller('reports')
-@Roles(Role.Doctor)
+@Controller('reports/session/:id')
+@ApiQuery({
+  name: 'tz',
+  required: false,
+  description: 'IANA time zone for dates, e.g. Europe/Kyiv',
+})
 export class ReportsController {
-  constructor(private readonly reportsService: ReportsService) {}
+  constructor(private readonly reports: ReportsService) {}
 
-  @Get('session/:id/pdf')
-  @ApiOperation({ summary: 'Generate PDF report for a session' })
-  @ApiResponse({ status: 200, description: 'PDF file' })
-  async getSessionPdf(
+  @Get('pdf')
+  @Roles(Role.Doctor, Role.Patient)
+  @ApiProduces('application/pdf')
+  async pdf(
     @Param('id', ParseUUIDPipe) id: string,
-    @Headers('x-user-id') doctorId: string,
-    @Res() res: Response,
-  ) {
-    const buffer = await this.reportsService.generateSessionPdf(id, doctorId);
-    res.set({
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="session-${id}.pdf"`,
-      'Content-Length': buffer.length,
-    });
-    res.end(buffer);
+    @CurrentUser() user: AuthUser,
+    @Query() query: ReportQueryDto,
+  ): Promise<StreamableFile> {
+    return download(await this.reports.pdf(id, user, query.tz));
   }
 
-  @Get('session/:id/excel')
-  @ApiOperation({ summary: 'Generate Excel report for a session' })
-  @ApiResponse({ status: 200, description: 'Excel file' })
-  async getSessionExcel(
+  @Get('excel')
+  @Roles(Role.Doctor, Role.Patient)
+  @ApiProduces('application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+  async excel(
     @Param('id', ParseUUIDPipe) id: string,
-    @Headers('x-user-id') doctorId: string,
-    @Res() res: Response,
-  ) {
-    const buffer = await this.reportsService.generateSessionExcel(id, doctorId);
-    res.set({
-      'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'Content-Disposition': `attachment; filename="session-${id}.xlsx"`,
-      'Content-Length': buffer.length,
-    });
-    res.end(buffer);
+    @CurrentUser() user: AuthUser,
+    @Query() query: ReportQueryDto,
+  ): Promise<StreamableFile> {
+    return download(await this.reports.excel(id, user, query.tz));
   }
 
-  @Post('session/:id/email')
+  @Post('email')
+  @Roles(Role.Doctor)
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Send session PDF report to patient email' })
-  @ApiResponse({ status: 204, description: 'Email sent successfully' })
-  async sendSessionEmail(
+  email(
     @Param('id', ParseUUIDPipe) id: string,
-    @Headers('x-user-id') doctorId: string,
-  ) {
-    await this.reportsService.sendSessionReportEmail(id, doctorId);
-  }
-
-  @Get('session/:id')
-  @ApiOperation({ summary: 'Get report history for a session' })
-  @ApiResponse({ status: 200, type: [Report] })
-  async getSessionReports(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Report[]> {
-    return this.reportsService.getSessionReports(id, doctorId);
+    @CurrentUser() user: AuthUser,
+    @Query() query: ReportQueryDto,
+  ): Promise<void> {
+    return this.reports.email(id, user, query.tz);
   }
 }

@@ -1,75 +1,68 @@
-import {
-  Controller, Get, Post, Put, Patch, Body, Param, ParseUUIDPipe, Headers,
-} from '@nestjs/common';
-import { ApiTags, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Put } from '@nestjs/common';
+import { ApiTags } from '@nestjs/swagger';
+import { Role, type SessionDto } from '@hypoxy/contracts';
+import { CurrentUser, Roles, type AuthUser } from '@hypoxy/nest-common';
 import { SessionsService } from './sessions.service';
-import { CreateSessionDto } from './dto/create-session.dto';
-import { UpdateNotesDto } from './dto/update-notes.dto';
-import { Session } from './session.entity';
-import { Roles } from '../common/roles.decorator';
-import { Role } from '../common/roles.enum';
+import { StartSessionDto, UpdateSessionNotesDto } from './dto/session.dto';
+import { toSessionDto } from './session.entity';
 
 @ApiTags('sessions')
 @Controller('sessions')
-@Roles(Role.Doctor)
 export class SessionsController {
-  constructor(private readonly sessionsService: SessionsService) {}
+  constructor(private readonly sessions: SessionsService) {}
 
   @Post()
-  @ApiOperation({ summary: 'Start a new therapy session' })
-  @ApiResponse({ status: 201, type: Session })
-  create(
-    @Body() dto: CreateSessionDto,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Session> {
-    return this.sessionsService.create(dto, doctorId);
-  }
-
-  @Put(':id/end')
-  @ApiOperation({ summary: 'End a therapy session — session-service orchestrates stats collection' })
-  @ApiResponse({ status: 200, type: Session })
-  end(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Session> {
-    return this.sessionsService.end(id, doctorId);
+  @Roles(Role.Doctor)
+  async start(@CurrentUser() doctor: AuthUser, @Body() dto: StartSessionDto): Promise<SessionDto> {
+    return toSessionDto(await this.sessions.start(doctor, dto));
   }
 
   @Get('active')
-  @ApiOperation({ summary: 'Get all active sessions' })
-  @ApiResponse({ status: 200, type: [Session] })
-  findActive(@Headers('x-user-id') doctorId: string): Promise<Session[]> {
-    return this.sessionsService.findActive(doctorId);
+  @Roles(Role.Doctor)
+  async active(@CurrentUser() doctor: AuthUser): Promise<SessionDto[]> {
+    return (await this.sessions.findActive(doctor)).map(toSessionDto);
   }
 
-  @Get(':id')
-  @ApiOperation({ summary: 'Get session details' })
-  @ApiResponse({ status: 200, type: Session })
-  findOne(
-    @Param('id', ParseUUIDPipe) id: string,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Session> {
-    return this.sessionsService.findOne(id, doctorId);
+  @Get('me')
+  @Roles(Role.Patient)
+  async mine(@CurrentUser() patient: AuthUser): Promise<SessionDto[]> {
+    return (await this.sessions.findMine(patient)).map(toSessionDto);
   }
 
   @Get('patient/:patientId')
-  @ApiOperation({ summary: 'Get sessions for a patient' })
-  @ApiResponse({ status: 200, type: [Session] })
-  findByPatient(
+  @Roles(Role.Doctor, Role.Patient)
+  async forPatient(
     @Param('patientId', ParseUUIDPipe) patientId: string,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Session[]> {
-    return this.sessionsService.findByPatient(patientId, doctorId);
+    @CurrentUser() user: AuthUser,
+  ): Promise<SessionDto[]> {
+    return (await this.sessions.findForPatient(patientId, user)).map(toSessionDto);
+  }
+
+  @Get(':id')
+  @Roles(Role.Doctor, Role.Patient, Role.Service)
+  async findOne(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: AuthUser,
+  ): Promise<SessionDto> {
+    return toSessionDto(await this.sessions.findAccessible(id, user));
+  }
+
+  @Put(':id/end')
+  @Roles(Role.Doctor)
+  async end(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() doctor: AuthUser,
+  ): Promise<SessionDto> {
+    return toSessionDto(await this.sessions.end(id, doctor));
   }
 
   @Patch(':id/notes')
-  @ApiOperation({ summary: 'Update session notes' })
-  @ApiResponse({ status: 200, type: Session })
-  updateNotes(
+  @Roles(Role.Doctor)
+  async notes(
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() dto: UpdateNotesDto,
-    @Headers('x-user-id') doctorId: string,
-  ): Promise<Session> {
-    return this.sessionsService.updateNotes(id, dto.notes, doctorId);
+    @CurrentUser() doctor: AuthUser,
+    @Body() dto: UpdateSessionNotesDto,
+  ): Promise<SessionDto> {
+    return toSessionDto(await this.sessions.updateNotes(id, doctor, dto.notes));
   }
 }
