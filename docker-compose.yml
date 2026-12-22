@@ -37,7 +37,7 @@ services:
       - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     networks: [hypoxy]
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U ${DB_USER:-hypoxy} -d postgres']
+      test: ['CMD-SHELL', 'pg_isready -h 127.0.0.1 -U ${DB_USER:-hypoxy} -d postgres']
       interval: 5s
       timeout: 5s
       retries: 10
